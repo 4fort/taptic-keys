@@ -1,22 +1,51 @@
+import AppKit
 import ApplicationServices
 import CoreFoundation
 import Foundation
 
 /// Low-overhead passive `CGEventTap` listener for global keystrokes.
 final class KeyEventMonitor {
+    private static let systemDefinedEventRawValue: UInt32 = 14
+    private static let auxControlButtonsSubtype: Int16 = 8
+
     private static let heavyKeyCodes: Set<Int64> = [
         36,  // Return
         48,  // Tab
         49,  // Space
         51,  // Delete (Backspace)
         53,  // Escape
+        54,  // Right Command
+        55,  // Left Command
+        56,  // Left Shift
+        57,  // Caps Lock
+        58,  // Left Option
+        59,  // Left Control
+        60,  // Right Shift
+        61,  // Right Option
+        62,  // Right Control
+        63,  // Fn / Globe
         76,  // Keypad Enter
-        117  // Forward Delete
+        117, // Forward Delete
+        179  // Globe / Fn (Apple Silicon)
+    ]
+
+    private static let modifierMasksByKeyCode: [Int64: CGEventFlags] = [
+        54: .maskCommand,
+        55: .maskCommand,
+        56: .maskShift,
+        60: .maskShift,
+        58: .maskAlternate,
+        61: .maskAlternate,
+        59: .maskControl,
+        62: .maskControl,
+        63: .maskSecondaryFn,
+        179: .maskSecondaryFn
     ]
 
     private let engine: TapticEngine
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var pressedModifiers: Set<Int64> = []
 
     var isEnabled: Bool = true
     var triggerOnKeyUp: Bool = false
@@ -32,6 +61,7 @@ final class KeyEventMonitor {
     var keyDownActuationID: Int32 = TapticEngine.Profile.crisp.keyDownID
     var heavyKeyActuationID: Int32 = TapticEngine.Profile.crisp.heavyKeyID
     var keyUpActuationID: Int32 = TapticEngine.Profile.crisp.keyUpID
+    var onDebugEvent: ((String) -> Void)?
 
     var isRunning: Bool {
         eventTap != nil
@@ -58,7 +88,9 @@ final class KeyEventMonitor {
 
         let mask: CGEventMask =
             (1 << CGEventType.keyDown.rawValue) |
-            (1 << CGEventType.keyUp.rawValue)
+            (1 << CGEventType.keyUp.rawValue) |
+            (1 << CGEventType.flagsChanged.rawValue) |
+            (1 << Self.systemDefinedEventRawValue)
 
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
 
@@ -99,6 +131,7 @@ final class KeyEventMonitor {
         }
         eventTap = nil
         runLoopSource = nil
+        pressedModifiers.removeAll()
     }
 
     @inline(__always)
@@ -116,10 +149,73 @@ final class KeyEventMonitor {
             // Ignore key-repeat events while a key is held down.
             guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return }
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-            let isHeavy = useDistinctHeavyKeys && Self.heavyKeyCodes.contains(keyCode)
-            let actuationID = isHeavy ? heavyKeyActuationID : keyDownActuationID
-            engine.trigger(actuationID: actuationID)
-        } else if type == .keyUp && triggerOnKeyUp {
+            triggerKeyDown(for: keyCode)
+        } else if type == .keyUp {
+            if triggerOnKeyUp {
+                engine.trigger(actuationID: keyUpActuationID)
+            }
+        } else if type == .flagsChanged {
+            handleFlagsChanged(event)
+        } else if type.rawValue == Self.systemDefinedEventRawValue {
+            handleSystemDefined(event)
+        }
+    }
+
+    @inline(__always)
+    private func triggerKeyDown(for keyCode: Int64) {
+        let isHeavy = useDistinctHeavyKeys && Self.heavyKeyCodes.contains(keyCode)
+        let actuationID = isHeavy ? heavyKeyActuationID : keyDownActuationID
+        engine.trigger(actuationID: actuationID)
+        if let onDebugEvent {
+            onDebugEvent("keyDown code=\(keyCode) id=\(actuationID)")
+        }
+    }
+
+    @inline(__always)
+    private func handleFlagsChanged(_ event: CGEvent) {
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+
+        if keyCode == 57 {
+            // Caps Lock toggles its flag only on press, and fires flagsChanged on both press and release.
+            if pressedModifiers.contains(keyCode) {
+                pressedModifiers.remove(keyCode)
+                if triggerOnKeyUp {
+                    engine.trigger(actuationID: keyUpActuationID)
+                }
+            } else {
+                pressedModifiers.insert(keyCode)
+                triggerKeyDown(for: keyCode)
+            }
+            return
+        }
+
+        guard let mask = Self.modifierMasksByKeyCode[keyCode] else { return }
+
+        if !event.flags.contains(mask) || pressedModifiers.contains(keyCode) {
+            pressedModifiers.remove(keyCode)
+            if triggerOnKeyUp {
+                engine.trigger(actuationID: keyUpActuationID)
+            }
+        } else {
+            pressedModifiers.insert(keyCode)
+            triggerKeyDown(for: keyCode)
+        }
+    }
+
+    @inline(__always)
+    private func handleSystemDefined(_ event: CGEvent) {
+        guard let nsEvent = NSEvent(cgEvent: event),
+              nsEvent.subtype.rawValue == Self.auxControlButtonsSubtype else {
+            return
+        }
+
+        let data1 = nsEvent.data1
+        let keyState = (data1 & 0xFF00) >> 8
+        let isRepeat = (data1 & 0x01) != 0
+
+        if keyState == 0x0A && !isRepeat {
+            engine.trigger(actuationID: keyDownActuationID)
+        } else if keyState == 0x0B && triggerOnKeyUp {
             engine.trigger(actuationID: keyUpActuationID)
         }
     }

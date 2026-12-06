@@ -16,25 +16,25 @@ final class TapticEngine {
             switch self {
             case .subtle: return 1
             case .crisp: return 3
-            case .heavy: return 6
+            case .heavy: return 5
             case .custom: return 3
             }
         }
 
         var heavyKeyID: Int32 {
             switch self {
-            case .subtle: return 2
-            case .crisp: return 6
-            case .heavy: return 16
-            case .custom: return 6
+            case .subtle: return 3
+            case .crisp: return 5
+            case .heavy: return 6
+            case .custom: return 5
             }
         }
 
         var keyUpID: Int32 {
             switch self {
-            case .subtle: return 1
+            case .subtle: return 2
             case .crisp: return 1
-            case .heavy: return 2
+            case .heavy: return 4
             case .custom: return 1
             }
         }

@@ -53,14 +53,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let profile = TapticEngine.Profile(rawValue: rawProfile) {
             monitor.profile = profile
         }
-        if defaults.object(forKey: DefaultsKey.keyDownID) != nil {
-            monitor.keyDownActuationID = Int32(defaults.integer(forKey: DefaultsKey.keyDownID))
-        }
-        if defaults.object(forKey: DefaultsKey.heavyKeyID) != nil {
-            monitor.heavyKeyActuationID = Int32(defaults.integer(forKey: DefaultsKey.heavyKeyID))
-        }
-        if defaults.object(forKey: DefaultsKey.keyUpID) != nil {
-            monitor.keyUpActuationID = Int32(defaults.integer(forKey: DefaultsKey.keyUpID))
+        if monitor.profile == .custom {
+            if defaults.object(forKey: DefaultsKey.keyDownID) != nil {
+                monitor.keyDownActuationID = Int32(defaults.integer(forKey: DefaultsKey.keyDownID))
+            }
+            if defaults.object(forKey: DefaultsKey.heavyKeyID) != nil {
+                monitor.heavyKeyActuationID = Int32(defaults.integer(forKey: DefaultsKey.heavyKeyID))
+            }
+            if defaults.object(forKey: DefaultsKey.keyUpID) != nil {
+                monitor.keyUpActuationID = Int32(defaults.integer(forKey: DefaultsKey.keyUpID))
+            }
         }
     }
 
