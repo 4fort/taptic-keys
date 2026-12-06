@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 
 /// Lightweight, pure-AppKit configuration window allocated lazily when opened.
-final class SettingsWindowController: NSWindowController {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let engine: TapticEngine
     private let monitor: KeyEventMonitor
     private let onConfigChanged: () -> Void
@@ -18,6 +18,7 @@ final class SettingsWindowController: NSWindowController {
     private var keyUpCheckbox: NSButton!
     private var keyUpPopup: NSPopUpButton!
     private var launchAtLoginCheckbox: NSButton!
+    private var debugLabel: NSTextField!
 
     init(
         engine: TapticEngine,
@@ -31,16 +32,18 @@ final class SettingsWindowController: NSWindowController {
         self.onRequestPermission = onRequestPermission
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 340),
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 360),
             styleMask: [.titled, .closable],
             backing: .buffered,
-            defer: true
+            defer: false
         )
         window.title = "TapticKeys Settings"
         window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.moveToActiveSpace]
         window.center()
 
         super.init(window: window)
+        window.delegate = self
         buildUI()
         refresh()
     }
@@ -52,9 +55,23 @@ final class SettingsWindowController: NSWindowController {
 
     func show() {
         refresh()
-        window?.center()
-        showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.setActivationPolicy(.regular)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.window?.center()
+            if #available(macOS 14.0, *) {
+                NSApp.activate()
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            self.showWindow(nil)
+            self.window?.makeKeyAndOrderFront(nil)
+            self.window?.orderFrontRegardless()
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
     }
 
     func refresh() {
@@ -121,10 +138,9 @@ final class SettingsWindowController: NSWindowController {
         let statusRow = NSStackView(views: [statusLabel, NSView(), permissionButton])
         statusRow.orientation = .horizontal
         statusRow.alignment = .centerY
-        root.addArrangedSubview(statusRow)
-        statusRow.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        addFullWidth(statusRow, to: root)
 
-        root.addArrangedSubview(makeSeparator(widthAnchor: root.widthAnchor))
+        addFullWidth(makeSeparator(), to: root)
 
         // Enabled row
         let enabledLabel = NSTextField(labelWithString: "Enable Taptic Feedback")
@@ -135,8 +151,7 @@ final class SettingsWindowController: NSWindowController {
         let enabledRow = NSStackView(views: [enabledLabel, NSView(), enabledSwitch])
         enabledRow.orientation = .horizontal
         enabledRow.alignment = .centerY
-        root.addArrangedSubview(enabledRow)
-        enabledRow.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        addFullWidth(enabledRow, to: root)
 
         // Profile row
         profilePopup = NSPopUpButton()
@@ -145,65 +160,75 @@ final class SettingsWindowController: NSWindowController {
         }
         profilePopup.target = self
         profilePopup.action = #selector(profileChanged)
-        let profileRow = makeLabeledRow(title: "Feel Profile", control: profilePopup, root: root)
-        root.addArrangedSubview(profileRow)
+        addFullWidth(makeLabeledRow(title: "Feel Profile", control: profilePopup), to: root)
 
         // Standard key down row
         keyDownPopup = makeActuationPopup(action: #selector(keyDownChanged))
         let keyDownTest = makeTestButton(action: #selector(testKeyDown))
-        root.addArrangedSubview(makeActuationRow(title: "Key Down Pulse", popup: keyDownPopup, testButton: keyDownTest, root: root))
+        addFullWidth(makeActuationRow(title: "Key Down Pulse", popup: keyDownPopup, testButton: keyDownTest), to: root)
 
         // Heavy keys row
         distinctHeavyCheckbox = NSButton(checkboxWithTitle: "Heavier Space / Return / Delete", target: self, action: #selector(distinctHeavyToggled))
         heavyKeyPopup = makeActuationPopup(action: #selector(heavyKeyChanged))
         let heavyKeyTest = makeTestButton(action: #selector(testHeavyKey))
-        root.addArrangedSubview(makeActuationToggleRow(checkbox: distinctHeavyCheckbox, popup: heavyKeyPopup, testButton: heavyKeyTest, root: root))
+        addFullWidth(makeActuationToggleRow(checkbox: distinctHeavyCheckbox, popup: heavyKeyPopup, testButton: heavyKeyTest), to: root)
 
         // Key up row
         keyUpCheckbox = NSButton(checkboxWithTitle: "Trigger on Key Up", target: self, action: #selector(keyUpToggled))
         keyUpPopup = makeActuationPopup(action: #selector(keyUpChanged))
         let keyUpTest = makeTestButton(action: #selector(testKeyUp))
-        root.addArrangedSubview(makeActuationToggleRow(checkbox: keyUpCheckbox, popup: keyUpPopup, testButton: keyUpTest, root: root))
+        addFullWidth(makeActuationToggleRow(checkbox: keyUpCheckbox, popup: keyUpPopup, testButton: keyUpTest), to: root)
 
-        root.addArrangedSubview(makeSeparator(widthAnchor: root.widthAnchor))
+        addFullWidth(makeSeparator(), to: root)
 
         // Launch at login
         launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Launch TapticKeys at Login", target: self, action: #selector(launchAtLoginToggled))
         root.addArrangedSubview(launchAtLoginCheckbox)
+
+        debugLabel = NSTextField(labelWithString: "Last key: —")
+        debugLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        debugLabel.textColor = .secondaryLabelColor
+        root.addArrangedSubview(debugLabel)
+
+        monitor.onDebugEvent = { [weak self] text in
+            guard let self, self.window?.isVisible == true else { return }
+            self.debugLabel.stringValue = "Last key: \(text)"
+        }
     }
 
-    private func makeSeparator(widthAnchor: NSLayoutDimension) -> NSBox {
+    private func addFullWidth(_ view: NSView, to root: NSStackView) {
+        root.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+    }
+
+    private func makeSeparator() -> NSBox {
         let box = NSBox()
         box.boxType = .separator
-        box.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         return box
     }
 
-    private func makeLabeledRow(title: String, control: NSView, root: NSStackView) -> NSStackView {
+    private func makeLabeledRow(title: String, control: NSView) -> NSStackView {
         let label = NSTextField(labelWithString: title)
         let row = NSStackView(views: [label, NSView(), control])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         return row
     }
 
-    private func makeActuationRow(title: String, popup: NSPopUpButton, testButton: NSButton, root: NSStackView) -> NSStackView {
+    private func makeActuationRow(title: String, popup: NSPopUpButton, testButton: NSButton) -> NSStackView {
         let label = NSTextField(labelWithString: title)
         let row = NSStackView(views: [label, NSView(), popup, testButton])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 8
-        row.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         return row
     }
 
-    private func makeActuationToggleRow(checkbox: NSButton, popup: NSPopUpButton, testButton: NSButton, root: NSStackView) -> NSStackView {
+    private func makeActuationToggleRow(checkbox: NSButton, popup: NSPopUpButton, testButton: NSButton) -> NSStackView {
         let row = NSStackView(views: [checkbox, NSView(), popup, testButton])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 8
-        row.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         return row
     }
 
