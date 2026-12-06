@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private enum DefaultsKey {
         static let enabled = "tapticKeys.enabled"
         static let profile = "tapticKeys.profile"
+        static let strength = "tapticKeys.strength"
         static let keyUp = "tapticKeys.triggerOnKeyUp"
         static let distinctHeavy = "tapticKeys.useDistinctHeavyKeys"
         static let keyDownID = "tapticKeys.keyDownID"
@@ -24,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyUpMenuItem: NSMenuItem!
     private var permissionMenuItem: NSMenuItem!
     private var profileMenuItems: [TapticEngine.Profile: NSMenuItem] = [:]
+    private var strengthMenuItems: [TapticEngine.Strength: NSMenuItem] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         loadPreferences()
@@ -50,8 +52,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             monitor.useDistinctHeavyKeys = defaults.bool(forKey: DefaultsKey.distinctHeavy)
         }
         if let rawProfile = defaults.string(forKey: DefaultsKey.profile),
-           let profile = TapticEngine.Profile(rawValue: rawProfile) {
+           let profile = TapticEngine.Profile(storedValue: rawProfile) {
             monitor.profile = profile
+        }
+        if defaults.object(forKey: DefaultsKey.strength) != nil,
+           let strength = TapticEngine.Strength(rawValue: defaults.integer(forKey: DefaultsKey.strength)) {
+            monitor.strength = strength
         }
         if monitor.profile == .custom {
             if defaults.object(forKey: DefaultsKey.keyDownID) != nil {
@@ -72,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defaults.set(monitor.triggerOnKeyUp, forKey: DefaultsKey.keyUp)
         defaults.set(monitor.useDistinctHeavyKeys, forKey: DefaultsKey.distinctHeavy)
         defaults.set(monitor.profile.rawValue, forKey: DefaultsKey.profile)
+        defaults.set(monitor.strength.rawValue, forKey: DefaultsKey.strength)
         defaults.set(Int(monitor.keyDownActuationID), forKey: DefaultsKey.keyDownID)
         defaults.set(Int(monitor.heavyKeyActuationID), forKey: DefaultsKey.heavyKeyID)
         defaults.set(Int(monitor.keyUpActuationID), forKey: DefaultsKey.keyUpID)
@@ -109,9 +116,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(item)
         }
 
+        let strengthMenuItem = NSMenuItem(title: "Strength", action: nil, keyEquivalent: "")
+        let strengthSubmenu = NSMenu()
+        for strength in TapticEngine.Strength.allCases {
+            let item = NSMenuItem(title: strength.title, action: #selector(selectStrength(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = strength.rawValue
+            strengthMenuItems[strength] = item
+            strengthSubmenu.addItem(item)
+        }
+        strengthMenuItem.submenu = strengthSubmenu
+        menu.addItem(.separator())
+        menu.addItem(strengthMenuItem)
+
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
-        menu.addItem(.separator())
         menu.addItem(settingsItem)
 
         menu.addItem(.separator())
@@ -173,6 +192,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (profile, item) in profileMenuItems {
             item.state = (profile == monitor.profile) ? .on : .off
         }
+        for (strength, item) in strengthMenuItems {
+            item.state = (strength == monitor.strength) ? .on : .off
+        }
 
         if let button = statusItem.button {
             let symbolName = (hasPermission && hasActuator && monitor.isEnabled) ? "keyboard" : "keyboard.badge.ellipsis"
@@ -206,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.isEnabled.toggle()
         savePreferences()
         if monitor.isEnabled {
-            engine.trigger(actuationID: monitor.keyDownActuationID)
+            engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
         }
         refreshUI()
     }
@@ -222,7 +244,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let profile = TapticEngine.Profile(rawValue: raw) else { return }
         monitor.profile = profile
         savePreferences()
-        engine.trigger(actuationID: monitor.keyDownActuationID)
+        engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
+        refreshUI()
+    }
+
+    @objc private func selectStrength(_ sender: NSMenuItem) {
+        guard let strength = TapticEngine.Strength(rawValue: sender.tag) else { return }
+        monitor.strength = strength
+        savePreferences()
+        engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
         refreshUI()
     }
 

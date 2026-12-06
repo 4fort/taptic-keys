@@ -50,17 +50,34 @@ final class KeyEventMonitor {
     var isEnabled: Bool = true
     var triggerOnKeyUp: Bool = false
     var useDistinctHeavyKeys: Bool = true
-    var profile: TapticEngine.Profile = .crisp {
+    var strength: TapticEngine.Strength = .firm
+    var profile: TapticEngine.Profile = .tactileBrown {
         didSet {
             guard profile != .custom else { return }
-            keyDownActuationID = profile.keyDownID
-            heavyKeyActuationID = profile.heavyKeyID
-            keyUpActuationID = profile.keyUpID
+            keyDownPulse = profile.keyDownPulse
+            heavyKeyPulse = profile.heavyKeyPulse
+            keyUpPulse = profile.keyUpPulse
         }
     }
-    var keyDownActuationID: Int32 = TapticEngine.Profile.crisp.keyDownID
-    var heavyKeyActuationID: Int32 = TapticEngine.Profile.crisp.heavyKeyID
-    var keyUpActuationID: Int32 = TapticEngine.Profile.crisp.keyUpID
+    var keyDownPulse: TapticEngine.Pulse = TapticEngine.Profile.tactileBrown.keyDownPulse
+    var heavyKeyPulse: TapticEngine.Pulse = TapticEngine.Profile.tactileBrown.heavyKeyPulse
+    var keyUpPulse: TapticEngine.Pulse = TapticEngine.Profile.tactileBrown.keyUpPulse
+
+    var keyDownActuationID: Int32 {
+        get { keyDownPulse.primaryID }
+        set { keyDownPulse = TapticEngine.Pulse(primaryID: newValue) }
+    }
+
+    var heavyKeyActuationID: Int32 {
+        get { heavyKeyPulse.primaryID }
+        set { heavyKeyPulse = TapticEngine.Pulse(primaryID: newValue) }
+    }
+
+    var keyUpActuationID: Int32 {
+        get { keyUpPulse.primaryID }
+        set { keyUpPulse = TapticEngine.Pulse(primaryID: newValue) }
+    }
+
     var onDebugEvent: ((String) -> Void)?
 
     var isRunning: Bool {
@@ -152,7 +169,7 @@ final class KeyEventMonitor {
             triggerKeyDown(for: keyCode)
         } else if type == .keyUp {
             if triggerOnKeyUp {
-                engine.trigger(actuationID: keyUpActuationID)
+                engine.trigger(keyUpPulse, strength: strength)
             }
         } else if type == .flagsChanged {
             handleFlagsChanged(event)
@@ -164,10 +181,15 @@ final class KeyEventMonitor {
     @inline(__always)
     private func triggerKeyDown(for keyCode: Int64) {
         let isHeavy = useDistinctHeavyKeys && Self.heavyKeyCodes.contains(keyCode)
-        let actuationID = isHeavy ? heavyKeyActuationID : keyDownActuationID
-        engine.trigger(actuationID: actuationID)
+        let pulse = isHeavy ? heavyKeyPulse : keyDownPulse
+        engine.trigger(pulse, strength: strength)
         if let onDebugEvent {
-            onDebugEvent("keyDown code=\(keyCode) id=\(actuationID)")
+            let resolved = engine.resolvedPulse(from: pulse, strength: strength)
+            if let secondary = resolved.secondaryID {
+                onDebugEvent("keyDown code=\(keyCode) id=\(resolved.primaryID)+\(secondary)")
+            } else {
+                onDebugEvent("keyDown code=\(keyCode) id=\(resolved.primaryID)")
+            }
         }
     }
 
@@ -180,7 +202,7 @@ final class KeyEventMonitor {
             if pressedModifiers.contains(keyCode) {
                 pressedModifiers.remove(keyCode)
                 if triggerOnKeyUp {
-                    engine.trigger(actuationID: keyUpActuationID)
+                    engine.trigger(keyUpPulse, strength: strength)
                 }
             } else {
                 pressedModifiers.insert(keyCode)
@@ -194,7 +216,7 @@ final class KeyEventMonitor {
         if !event.flags.contains(mask) || pressedModifiers.contains(keyCode) {
             pressedModifiers.remove(keyCode)
             if triggerOnKeyUp {
-                engine.trigger(actuationID: keyUpActuationID)
+                engine.trigger(keyUpPulse, strength: strength)
             }
         } else {
             pressedModifiers.insert(keyCode)
@@ -214,9 +236,9 @@ final class KeyEventMonitor {
         let isRepeat = (data1 & 0x01) != 0
 
         if keyState == 0x0A && !isRepeat {
-            engine.trigger(actuationID: keyDownActuationID)
+            engine.trigger(keyDownPulse, strength: strength)
         } else if keyState == 0x0B && triggerOnKeyUp {
-            engine.trigger(actuationID: keyUpActuationID)
+            engine.trigger(keyUpPulse, strength: strength)
         }
     }
 }

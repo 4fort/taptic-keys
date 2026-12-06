@@ -12,6 +12,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var permissionButton: NSButton!
     private var enabledSwitch: NSSwitch!
     private var profilePopup: NSPopUpButton!
+    private var strengthControl: NSSegmentedControl!
     private var keyDownPopup: NSPopUpButton!
     private var distinctHeavyCheckbox: NSButton!
     private var heavyKeyPopup: NSPopUpButton!
@@ -32,7 +33,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.onRequestPermission = onRequestPermission
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 360),
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 400),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -98,6 +99,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         enabledSwitch.state = monitor.isEnabled ? .on : .off
         profilePopup.selectItem(withTitle: monitor.profile.rawValue)
+        strengthControl.selectedSegment = monitor.strength.rawValue
 
         selectActuationID(monitor.keyDownActuationID, in: keyDownPopup)
         distinctHeavyCheckbox.state = monitor.useDistinctHeavyKeys ? .on : .off
@@ -161,6 +163,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         profilePopup.target = self
         profilePopup.action = #selector(profileChanged)
         addFullWidth(makeLabeledRow(title: "Feel Profile", control: profilePopup), to: root)
+
+        // Strength row
+        let labels = TapticEngine.Strength.allCases.map(\.title)
+        strengthControl = NSSegmentedControl(labels: labels, trackingMode: .selectOne, target: self, action: #selector(strengthChanged))
+        strengthControl.segmentStyle = .rounded
+        addFullWidth(makeLabeledRow(title: "Strength", control: strengthControl), to: root)
 
         // Standard key down row
         keyDownPopup = makeActuationPopup(action: #selector(keyDownChanged))
@@ -264,7 +272,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     @objc private func enabledToggled() {
         monitor.isEnabled = (enabledSwitch.state == .on)
         if monitor.isEnabled {
-            engine.trigger(actuationID: monitor.keyDownActuationID)
+            engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
         }
         onConfigChanged()
         refresh()
@@ -274,7 +282,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         guard let title = profilePopup.selectedItem?.title,
               let profile = TapticEngine.Profile(rawValue: title) else { return }
         monitor.profile = profile
-        engine.trigger(actuationID: monitor.keyDownActuationID)
+        engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
+        onConfigChanged()
+        refresh()
+    }
+
+    @objc private func strengthChanged() {
+        guard let strength = TapticEngine.Strength(rawValue: strengthControl.selectedSegment) else { return }
+        monitor.strength = strength
+        engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
         onConfigChanged()
         refresh()
     }
@@ -283,7 +299,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         guard let id = keyDownPopup.selectedItem?.tag else { return }
         monitor.keyDownActuationID = Int32(id)
         monitor.profile = .custom
-        engine.trigger(actuationID: monitor.keyDownActuationID)
+        engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
         onConfigChanged()
         refresh()
     }
@@ -298,7 +314,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         guard let id = heavyKeyPopup.selectedItem?.tag else { return }
         monitor.heavyKeyActuationID = Int32(id)
         monitor.profile = .custom
-        engine.trigger(actuationID: monitor.heavyKeyActuationID)
+        engine.trigger(monitor.heavyKeyPulse, strength: monitor.strength)
         onConfigChanged()
         refresh()
     }
@@ -313,21 +329,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         guard let id = keyUpPopup.selectedItem?.tag else { return }
         monitor.keyUpActuationID = Int32(id)
         monitor.profile = .custom
-        engine.trigger(actuationID: monitor.keyUpActuationID)
+        engine.trigger(monitor.keyUpPulse, strength: monitor.strength)
         onConfigChanged()
         refresh()
     }
 
     @objc private func testKeyDown() {
-        engine.trigger(actuationID: monitor.keyDownActuationID)
+        engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
     }
 
     @objc private func testHeavyKey() {
-        engine.trigger(actuationID: monitor.heavyKeyActuationID)
+        engine.trigger(monitor.heavyKeyPulse, strength: monitor.strength)
     }
 
     @objc private func testKeyUp() {
-        engine.trigger(actuationID: monitor.keyUpActuationID)
+        engine.trigger(monitor.keyUpPulse, strength: monitor.strength)
     }
 
     @objc private func launchAtLoginToggled() {

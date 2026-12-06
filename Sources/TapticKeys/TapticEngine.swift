@@ -1,41 +1,119 @@
-import Foundation
 import Darwin
+import Foundation
 
 /// Direct, low-latency wrapper around macOS's private `MultitouchSupport.framework` actuator API.
 /// Keeps an open `MTActuatorRef` so per-keystroke calls incur no allocation or lookup overhead.
 final class TapticEngine {
-    static let supportedActuationIDs: [Int32] = [1, 2, 3, 4, 5, 6, 15, 16]
+    /// Hardware actuation IDs supported by Apple Force Touch trackpads.
+    static let supportedActuationIDs: [Int32] = [15, 16, 1, 2, 3, 4, 5, 6]
 
+    /// Actuation IDs ordered from lightest to strongest tactile click.
+    private static let intensityLadder: [Int32] = [15, 1, 2, 3, 4, 5, 6]
+
+    /// A single or double-tap tactile waveform specification.
+    struct Pulse: Equatable {
+        /// Primary actuation ID fired immediately on the key event.
+        let primaryID: Int32
+        /// Optional follow-up actuation ID for clicky or reinforced mechanical profiles.
+        let secondaryID: Int32?
+        /// Delay in milliseconds before firing `secondaryID`.
+        let secondaryDelayMs: Int
+
+        init(primaryID: Int32, secondaryID: Int32? = nil, secondaryDelayMs: Int = 14) {
+            self.primaryID = primaryID
+            self.secondaryID = secondaryID
+            self.secondaryDelayMs = secondaryDelayMs
+        }
+    }
+
+    /// Global strength multiplier applied on top of any preset or custom pulse.
+    enum Strength: Int, CaseIterable {
+        case soft = 0
+        case medium = 1
+        case firm = 2
+        case max = 3
+
+        /// Human-readable label shown in the menu bar and Settings UI.
+        var title: String {
+            switch self {
+            case .soft: return "Soft"
+            case .medium: return "Medium"
+            case .firm: return "Firm"
+            case .max: return "Max"
+            }
+        }
+
+        /// Step offset applied along `TapticEngine.intensityLadder`.
+        fileprivate var ladderOffset: Int {
+            switch self {
+            case .soft: return -2
+            case .medium: return -1
+            case .firm: return 0
+            case .max: return 1
+            }
+        }
+    }
+
+    /// Switch-inspired tactile feedback presets.
     enum Profile: String, CaseIterable {
-        case subtle = "Subtle Tactile"
-        case crisp = "Crisp Click"
-        case heavy = "Heavy Thock"
+        case linearRed = "Linear Red"
+        case tactileBrown = "Tactile Brown"
+        case holyPanda = "Holy Panda"
+        case clickyBlue = "Clicky Blue"
+        case deepThock = "Deep Thock"
+        case typewriter = "Typewriter"
         case custom = "Custom"
 
-        var keyDownID: Int32 {
-            switch self {
-            case .subtle: return 1
-            case .crisp: return 3
-            case .heavy: return 5
-            case .custom: return 3
+        /// Migrates legacy saved profile names from earlier versions.
+        init?(storedValue: String) {
+            if let exact = Profile(rawValue: storedValue) {
+                self = exact
+                return
+            }
+            switch storedValue {
+            case "Subtle Tactile": self = .linearRed
+            case "Crisp Click": self = .tactileBrown
+            case "Heavy Thock": self = .deepThock
+            default: return nil
             }
         }
 
-        var heavyKeyID: Int32 {
+        /// Pulse fired for standard character keys.
+        var keyDownPulse: Pulse {
             switch self {
-            case .subtle: return 3
-            case .crisp: return 5
-            case .heavy: return 6
-            case .custom: return 5
+            case .linearRed: return Pulse(primaryID: 1)
+            case .tactileBrown: return Pulse(primaryID: 3)
+            case .holyPanda: return Pulse(primaryID: 5)
+            case .clickyBlue: return Pulse(primaryID: 3, secondaryID: 1, secondaryDelayMs: 14)
+            case .deepThock: return Pulse(primaryID: 6)
+            case .typewriter: return Pulse(primaryID: 5, secondaryID: 3, secondaryDelayMs: 13)
+            case .custom: return Pulse(primaryID: 3)
             }
         }
 
-        var keyUpID: Int32 {
+        /// Pulse fired for larger keys (`Space`, `Return`, `Tab`, `Delete`, modifiers).
+        var heavyKeyPulse: Pulse {
             switch self {
-            case .subtle: return 2
-            case .crisp: return 1
-            case .heavy: return 4
-            case .custom: return 1
+            case .linearRed: return Pulse(primaryID: 2)
+            case .tactileBrown: return Pulse(primaryID: 5)
+            case .holyPanda: return Pulse(primaryID: 6)
+            case .clickyBlue: return Pulse(primaryID: 6, secondaryID: 3, secondaryDelayMs: 15)
+            case .deepThock: return Pulse(primaryID: 6, secondaryID: 4, secondaryDelayMs: 15)
+            case .typewriter: return Pulse(primaryID: 6, secondaryID: 5, secondaryDelayMs: 14)
+            case .custom: return Pulse(primaryID: 5)
+            }
+        }
+
+        /// Pulse fired on key release when Trigger on Key Up is enabled.
+        var keyUpPulse: Pulse {
+            switch self {
+            case .linearRed: return Pulse(primaryID: 15)
+            case .tactileBrown: return Pulse(primaryID: 1)
+            case .holyPanda: return Pulse(primaryID: 2)
+            case .clickyBlue: return Pulse(primaryID: 1)
+            case .deepThock: return Pulse(primaryID: 3)
+            case .typewriter: return Pulse(primaryID: 2)
+            case .custom: return Pulse(primaryID: 1)
             }
         }
     }
@@ -58,11 +136,14 @@ final class TapticEngine {
     private let mtActuatorActuate: MTActuatorActuateFn?
 
     private var actuator: UnsafeMutableRawPointer?
+    private var pendingSecondaryWorkItem: DispatchWorkItem?
 
+    /// Returns `true` when an open Force Touch trackpad actuator is ready.
     var isAvailable: Bool {
         actuator != nil
     }
 
+    /// Initializes the actuator bridge and attempts to open the primary Force Touch trackpad.
     init() {
         let path = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport"
         let handle = dlopen(path, RTLD_LAZY)
@@ -91,6 +172,7 @@ final class TapticEngine {
         }
     }
 
+    /// Opens the first available Force Touch trackpad actuator.
     @discardableResult
     func openActuator() -> Bool {
         closeActuator()
@@ -131,13 +213,60 @@ final class TapticEngine {
         return false
     }
 
+    /// Closes and releases the active trackpad actuator handle.
     func closeActuator() {
+        pendingSecondaryWorkItem?.cancel()
+        pendingSecondaryWorkItem = nil
         guard let actuator else { return }
         _ = mtActuatorClose?(actuator)
         Unmanaged<AnyObject>.fromOpaque(actuator).release()
         self.actuator = nil
     }
 
+    /// Resolves a `Pulse` after applying the chosen `Strength` level.
+    func resolvedPulse(from pulse: Pulse, strength: Strength) -> Pulse {
+        let primary = scaledActuationID(pulse.primaryID, by: strength.ladderOffset)
+
+        if let secondary = pulse.secondaryID {
+            let scaledSecondary = scaledActuationID(secondary, by: strength.ladderOffset)
+            return Pulse(
+                primaryID: primary,
+                secondaryID: scaledSecondary,
+                secondaryDelayMs: pulse.secondaryDelayMs
+            )
+        }
+
+        // At Max strength, add a tight reinforcement click on strong pulses for extra mechanical snap.
+        if strength == .max && primary >= 5 {
+            let reinforceID = scaledActuationID(primary, by: -2)
+            return Pulse(primaryID: primary, secondaryID: reinforceID, secondaryDelayMs: 11)
+        }
+
+        return Pulse(primaryID: primary)
+    }
+
+    /// Triggers a `Pulse` scaled by `strength`, cancelling any pending secondary tap from an earlier keystroke.
+    @inline(__always)
+    func trigger(_ pulse: Pulse, strength: Strength = .firm) {
+        let resolved = resolvedPulse(from: pulse, strength: strength)
+        pendingSecondaryWorkItem?.cancel()
+        pendingSecondaryWorkItem = nil
+
+        trigger(actuationID: resolved.primaryID)
+
+        if let secondaryID = resolved.secondaryID {
+            let workItem = DispatchWorkItem { [weak self] in
+                self?.trigger(actuationID: secondaryID)
+            }
+            pendingSecondaryWorkItem = workItem
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + .milliseconds(resolved.secondaryDelayMs),
+                execute: workItem
+            )
+        }
+    }
+
+    /// Triggers a single raw hardware actuation ID immediately.
     @inline(__always)
     func trigger(actuationID: Int32) {
         guard let mtActuatorActuate else { return }
@@ -154,5 +283,15 @@ final class TapticEngine {
                 _ = mtActuatorActuate(reopened, actuationID, 0, 0.0, 0.0)
             }
         }
+    }
+
+    private func scaledActuationID(_ baseID: Int32, by offset: Int) -> Int32 {
+        guard offset != 0 else { return baseID }
+        let normalizedID = (baseID == 16) ? 15 : baseID
+        guard let index = Self.intensityLadder.firstIndex(of: normalizedID) else {
+            return baseID
+        }
+        let clampedIndex = max(0, min(Self.intensityLadder.count - 1, index + offset))
+        return Self.intensityLadder[clampedIndex]
     }
 }
