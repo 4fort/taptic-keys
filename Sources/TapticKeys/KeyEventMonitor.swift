@@ -51,7 +51,7 @@ final class KeyEventMonitor {
     var triggerOnKeyUp: Bool = false
     var useDistinctHeavyKeys: Bool = true
     var strength: TapticEngine.Strength = .firm
-    var profile: TapticEngine.Profile = .tactileBrown {
+    var profile: TapticEngine.Profile = .pebble {
         didSet {
             guard profile != .custom else { return }
             keyDownPulse = profile.keyDownPulse
@@ -59,9 +59,9 @@ final class KeyEventMonitor {
             keyUpPulse = profile.keyUpPulse
         }
     }
-    var keyDownPulse: TapticEngine.Pulse = TapticEngine.Profile.tactileBrown.keyDownPulse
-    var heavyKeyPulse: TapticEngine.Pulse = TapticEngine.Profile.tactileBrown.heavyKeyPulse
-    var keyUpPulse: TapticEngine.Pulse = TapticEngine.Profile.tactileBrown.keyUpPulse
+    var keyDownPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.keyDownPulse
+    var heavyKeyPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.heavyKeyPulse
+    var keyUpPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.keyUpPulse
 
     var keyDownActuationID: Int32 {
         get { keyDownPulse.primaryID }

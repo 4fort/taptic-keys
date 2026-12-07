@@ -54,14 +54,14 @@ final class TapticEngine {
         }
     }
 
-    /// Switch-inspired tactile feedback presets.
+    /// Original tactile feel presets ordered from lightest to boldest.
     enum Profile: String, CaseIterable {
-        case linearRed = "Linear Red"
-        case tactileBrown = "Tactile Brown"
-        case holyPanda = "Holy Panda"
-        case clickyBlue = "Clicky Blue"
-        case deepThock = "Deep Thock"
-        case typewriter = "Typewriter"
+        case whisper = "Whisper"
+        case pebble = "Pebble"
+        case velvet = "Velvet"
+        case spark = "Spark"
+        case obsidian = "Obsidian"
+        case anvil = "Anvil"
         case custom = "Custom"
 
         /// Migrates legacy saved profile names from earlier versions.
@@ -71,9 +71,12 @@ final class TapticEngine {
                 return
             }
             switch storedValue {
-            case "Subtle Tactile": self = .linearRed
-            case "Crisp Click": self = .tactileBrown
-            case "Heavy Thock": self = .deepThock
+            case "Subtle Tactile", "Linear Red": self = .whisper
+            case "Crisp Click", "Tactile Brown": self = .pebble
+            case "Holy Panda": self = .velvet
+            case "Clicky Blue": self = .spark
+            case "Heavy Thock", "Deep Thock": self = .obsidian
+            case "Typewriter": self = .anvil
             default: return nil
             }
         }
@@ -81,12 +84,12 @@ final class TapticEngine {
         /// Pulse fired for standard character keys.
         var keyDownPulse: Pulse {
             switch self {
-            case .linearRed: return Pulse(primaryID: 1)
-            case .tactileBrown: return Pulse(primaryID: 3)
-            case .holyPanda: return Pulse(primaryID: 5)
-            case .clickyBlue: return Pulse(primaryID: 3, secondaryID: 1, secondaryDelayMs: 14)
-            case .deepThock: return Pulse(primaryID: 6)
-            case .typewriter: return Pulse(primaryID: 5, secondaryID: 3, secondaryDelayMs: 13)
+            case .whisper: return Pulse(primaryID: 1)
+            case .pebble: return Pulse(primaryID: 3)
+            case .velvet: return Pulse(primaryID: 5)
+            case .spark: return Pulse(primaryID: 3, secondaryID: 1, secondaryDelayMs: 14)
+            case .obsidian: return Pulse(primaryID: 6)
+            case .anvil: return Pulse(primaryID: 5, secondaryID: 3, secondaryDelayMs: 13)
             case .custom: return Pulse(primaryID: 3)
             }
         }
@@ -94,12 +97,12 @@ final class TapticEngine {
         /// Pulse fired for larger keys (`Space`, `Return`, `Tab`, `Delete`, modifiers).
         var heavyKeyPulse: Pulse {
             switch self {
-            case .linearRed: return Pulse(primaryID: 2)
-            case .tactileBrown: return Pulse(primaryID: 5)
-            case .holyPanda: return Pulse(primaryID: 6)
-            case .clickyBlue: return Pulse(primaryID: 6, secondaryID: 3, secondaryDelayMs: 15)
-            case .deepThock: return Pulse(primaryID: 6, secondaryID: 4, secondaryDelayMs: 15)
-            case .typewriter: return Pulse(primaryID: 6, secondaryID: 5, secondaryDelayMs: 14)
+            case .whisper: return Pulse(primaryID: 2)
+            case .pebble: return Pulse(primaryID: 5)
+            case .velvet: return Pulse(primaryID: 6)
+            case .spark: return Pulse(primaryID: 6, secondaryID: 3, secondaryDelayMs: 15)
+            case .obsidian: return Pulse(primaryID: 6, secondaryID: 4, secondaryDelayMs: 15)
+            case .anvil: return Pulse(primaryID: 6, secondaryID: 5, secondaryDelayMs: 14)
             case .custom: return Pulse(primaryID: 5)
             }
         }
@@ -107,12 +110,12 @@ final class TapticEngine {
         /// Pulse fired on key release when Trigger on Key Up is enabled.
         var keyUpPulse: Pulse {
             switch self {
-            case .linearRed: return Pulse(primaryID: 15)
-            case .tactileBrown: return Pulse(primaryID: 1)
-            case .holyPanda: return Pulse(primaryID: 2)
-            case .clickyBlue: return Pulse(primaryID: 1)
-            case .deepThock: return Pulse(primaryID: 3)
-            case .typewriter: return Pulse(primaryID: 2)
+            case .whisper: return Pulse(primaryID: 15)
+            case .pebble: return Pulse(primaryID: 1)
+            case .velvet: return Pulse(primaryID: 2)
+            case .spark: return Pulse(primaryID: 1)
+            case .obsidian: return Pulse(primaryID: 3)
+            case .anvil: return Pulse(primaryID: 2)
             case .custom: return Pulse(primaryID: 1)
             }
         }

@@ -6,7 +6,7 @@ A lightweight macOS menu-bar utility written in pure **Swift + AppKit** that tri
 
 - **Minimal footprint:** Pure AppKit (`NSStatusBar` / `NSMenu`, no SwiftUI or WebView); the Settings window is allocated lazily only when opened.
 - **Low-latency keystroke listener:** Uses a passive `.listenOnly` `CGEventTap` so typing is never blocked or delayed, and filters out key-repeat events.
-- **Feel Profiles:** `Subtle Tactile`, `Crisp Click`, `Heavy Thock`, and `Custom`.
+- **Feel Profiles:** `Whisper`, `Pebble`, `Velvet`, `Spark`, `Obsidian`, `Anvil`, and `Custom`, paired with 4 global **Strength** levels (`Soft`, `Medium`, `Firm`, `Max`).
 - **Native Config UI (`Settings…` / `⌘,`):**
   - Per-event actuation ID pickers (`1, 2, 3, 4, 5, 6, 15, 16`) with **Test** buttons
   - Optional heavier pulse for `Space`, `Return`, `Tab`, `Delete`, and `Escape`
