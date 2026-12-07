@@ -1,6 +1,4 @@
-import AppKit
 import SwiftUI
-import TapticKeysCore
 
 /// Raycast-inspired frameless Settings shell with translucent sidebar, search, and Liquid Glass history pill.
 struct SettingsView: View {
@@ -78,18 +76,15 @@ struct SettingsView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 2)
 
-            ScrollView(.vertical, showsIndicators: false) {
+            ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(filteredPrimaryCategories) { category in
                         sidebarRow(for: category)
                     }
 
                     if !filteredPrimaryCategories.isEmpty && !filteredSecondaryCategories.isEmpty {
-                        Rectangle()
-                            .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.07))
-                            .frame(height: 1)
+                        SettingsDivider(inset: 10)
                             .padding(.vertical, 8)
-                            .padding(.horizontal, 10)
                     }
 
                     ForEach(filteredSecondaryCategories) { category in
@@ -107,11 +102,9 @@ struct SettingsView: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 12)
             }
+            .scrollIndicators(.hidden)
 
-            Rectangle()
-                .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.07))
-                .frame(height: 1)
-                .padding(.horizontal, 12)
+            SettingsDivider(inset: 12)
 
             Button {
                 viewModel.quitApp()

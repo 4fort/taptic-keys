@@ -69,23 +69,23 @@ public enum TapticPreferences {
         }
     }
 
-    public enum Key {
-        public static let enabled = "tapticKeys.enabled"
-        public static let profile = "tapticKeys.profile"
-        public static let strength = "tapticKeys.strength"
-        public static let menuBarMode = "tapticKeys.menuBarMode"
-        public static let directLeftClickAction = "tapticKeys.directLeftClickAction"
-        public static let directRightClickAction = "tapticKeys.directRightClickAction"
-        public static let keyUp = "tapticKeys.triggerOnKeyUp"
-        public static let distinctHeavy = "tapticKeys.useDistinctHeavyKeys"
-        public static let keyDownID = "tapticKeys.keyDownID"
-        public static let heavyKeyID = "tapticKeys.heavyKeyID"
-        public static let keyUpID = "tapticKeys.keyUpID"
+    private enum Key {
+        static let enabled = "tapticKeys.enabled"
+        static let profile = "tapticKeys.profile"
+        static let strength = "tapticKeys.strength"
+        static let menuBarMode = "tapticKeys.menuBarMode"
+        static let directLeftClickAction = "tapticKeys.directLeftClickAction"
+        static let directRightClickAction = "tapticKeys.directRightClickAction"
+        static let keyUp = "tapticKeys.triggerOnKeyUp"
+        static let distinctHeavy = "tapticKeys.useDistinctHeavyKeys"
+        static let keyDownID = "tapticKeys.keyDownID"
+        static let heavyKeyID = "tapticKeys.heavyKeyID"
+        static let keyUpID = "tapticKeys.keyUpID"
 
         // Runtime status keys published by the main process for the Settings helper.
-        public static let statusHasPermission = "tapticKeys.status.hasPermission"
-        public static let statusHasActuator = "tapticKeys.status.hasActuator"
-        public static let statusLaunchAtLogin = "tapticKeys.status.launchAtLogin"
+        static let statusHasPermission = "tapticKeys.status.hasPermission"
+        static let statusHasActuator = "tapticKeys.status.hasActuator"
+        static let statusLaunchAtLogin = "tapticKeys.status.launchAtLogin"
     }
 
     /// Snapshot of persisted user preferences.
@@ -142,14 +142,11 @@ public enum TapticPreferences {
         }
     }
 
-    /// Returns the shared `UserDefaults` domain accessible by both the main app and the Settings helper.
-    public static func defaults() -> UserDefaults {
-        UserDefaults(suiteName: suiteName) ?? .standard
-    }
+    private static let sharedDefaults: UserDefaults = UserDefaults(suiteName: suiteName) ?? .standard
 
     /// Loads the current user configuration from shared `UserDefaults`.
     public static func loadConfig() -> Config {
-        let defaults = defaults()
+        let defaults = sharedDefaults
         var config = Config()
 
         if defaults.object(forKey: Key.enabled) != nil {
@@ -201,7 +198,7 @@ public enum TapticPreferences {
 
     /// Persists user configuration to shared `UserDefaults`.
     public static func saveConfig(_ config: Config) {
-        let defaults = defaults()
+        let defaults = sharedDefaults
         defaults.set(config.isEnabled, forKey: Key.enabled)
         defaults.set(config.triggerOnKeyUp, forKey: Key.keyUp)
         defaults.set(config.useDistinctHeavyKeys, forKey: Key.distinctHeavy)
@@ -217,7 +214,7 @@ public enum TapticPreferences {
 
     /// Publishes the main app's runtime status into shared `UserDefaults`.
     public static func saveRuntimeStatus(_ status: RuntimeStatus) {
-        let defaults = defaults()
+        let defaults = sharedDefaults
         defaults.set(status.hasPermission, forKey: Key.statusHasPermission)
         defaults.set(status.hasActuator, forKey: Key.statusHasActuator)
         defaults.set(status.launchAtLogin, forKey: Key.statusLaunchAtLogin)
@@ -225,41 +222,11 @@ public enum TapticPreferences {
 
     /// Reads the latest runtime status published by the main app.
     public static func loadRuntimeStatus() -> RuntimeStatus {
-        let defaults = defaults()
+        let defaults = sharedDefaults
         return RuntimeStatus(
             hasPermission: defaults.bool(forKey: Key.statusHasPermission),
             hasActuator: defaults.bool(forKey: Key.statusHasActuator),
             launchAtLogin: defaults.bool(forKey: Key.statusLaunchAtLogin)
-        )
-    }
-}
-
-/// Cross-process `DistributedNotificationCenter` signals between `TapticKeys` and `TapticKeysSettings`.
-public enum TapticIPC {
-    public enum NotificationName {
-        public static let configChanged = Notification.Name("com.local.TapticKeys.configChanged")
-        public static let statusChanged = Notification.Name("com.local.TapticKeys.statusChanged")
-        public static let requestPermission = Notification.Name("com.local.TapticKeys.requestPermission")
-        public static let setLaunchAtLogin = Notification.Name("com.local.TapticKeys.setLaunchAtLogin")
-        public static let testPulse = Notification.Name("com.local.TapticKeys.testPulse")
-        public static let debugKeyEvent = Notification.Name("com.local.TapticKeys.debugKeyEvent")
-        public static let focusSettings = Notification.Name("com.local.TapticKeys.focusSettings")
-        public static let quitApp = Notification.Name("com.local.TapticKeys.quitApp")
-    }
-
-    public enum PulseKind: String {
-        case keyDown
-        case heavyKey
-        case keyUp
-    }
-
-    /// Posts a distributed notification delivered immediately across processes.
-    public static func post(_ name: Notification.Name, object: String? = nil) {
-        DistributedNotificationCenter.default().postNotificationName(
-            name,
-            object: object,
-            userInfo: nil,
-            deliverImmediately: true
         )
     }
 }

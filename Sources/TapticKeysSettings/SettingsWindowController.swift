@@ -7,9 +7,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let viewModel: SettingsViewModel
     private let onClose: () -> Void
 
-    init(appBundlePath: String, onClose: @escaping () -> Void) {
+    init(appBundlePath: String, appIcon: NSImage, onClose: @escaping () -> Void) {
         self.onClose = onClose
-        self.viewModel = SettingsViewModel(appBundlePath: appBundlePath)
+        self.viewModel = SettingsViewModel(appBundlePath: appBundlePath, appIcon: appIcon)
 
         let hostingController = NSHostingController(rootView: SettingsView(viewModel: viewModel))
         let window = NSWindow(
@@ -44,7 +44,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     /// Presents and focuses the Settings window on the active Space.
     func show() {
         viewModel.refresh()
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             if #available(macOS 14.0, *) {
                 NSApp.activate()
@@ -59,7 +59,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         // Exit the helper process completely so macOS immediately reclaims 100% of SwiftUI memory.
-        DispatchQueue.main.async { [onClose] in
+        Task { @MainActor [onClose] in
             onClose()
         }
     }

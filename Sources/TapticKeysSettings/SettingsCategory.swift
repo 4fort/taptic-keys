@@ -50,9 +50,9 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     /// Returns `true` when the category matches the user's sidebar search query.
     func matches(query: String) -> Bool {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return true }
-        return rawValue.lowercased().contains(trimmed)
-            || searchKeywords.contains { $0.contains(trimmed) }
+        return rawValue.localizedStandardContains(trimmed)
+            || searchKeywords.contains { $0.localizedStandardContains(trimmed) }
     }
 }

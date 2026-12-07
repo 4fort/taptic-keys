@@ -1,5 +1,4 @@
 import AppKit
-import Foundation
 import ServiceManagement
 import TapticKeysCore
 
@@ -14,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var directRightClickAction: TapticPreferences.DirectClickAction = .toggleEnabled
     private var settingsProcess: Process?
     private var ipcObservers: [NSObjectProtocol] = []
+    private var lastPublishedStatus: TapticPreferences.RuntimeStatus?
 
     private var statusItem: NSStatusItem?
     private var statusMenu: NSMenu?
@@ -52,10 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.stop()
         engine.closeActuator()
 
-        for observer in ipcObservers {
-            DistributedNotificationCenter.default().removeObserver(observer)
-        }
-        ipcObservers.removeAll()
+        TapticIPC.removeObservers(&ipcObservers)
 
         if let process = settingsProcess, process.isRunning {
             process.terminate()
@@ -101,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) {
         guard menuBarMode == .directClick, menu === statusMenu else { return }
         statusItem?.menu = nil
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self, self.menuBarMode == .directClick, self.statusItem?.menu == nil else { return }
             self.tearDownMenu()
         }
@@ -204,98 +201,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Cross-Process IPC with Settings Helper
 
     private func setupIPCObservers() {
-        let center = DistributedNotificationCenter.default()
-
-        ipcObservers.append(
-            center.addObserver(
-                forName: TapticIPC.NotificationName.configChanged,
-                object: nil,
-                queue: .main
-            ) { [weak self] notification in
-                guard (notification.object as? String) != "main" else { return }
-                Task { @MainActor [weak self] in
-                    guard let self, self.monitor.isRunning else { return }
-                    let config = TapticPreferences.loadConfig()
-                    self.monitor.apply(config)
-                    self.directLeftClickAction = config.directLeftClickAction
-                    self.directRightClickAction = config.directRightClickAction
-                    if self.menuBarMode != config.menuBarMode {
-                        self.menuBarMode = config.menuBarMode
-                        self.applyMenuBarMode()
+        ipcObservers = [
+            TapticIPC.observe(TapticIPC.NotificationName.configChanged) { [weak self] sender in
+                guard sender != "main", let self, self.monitor.isRunning else { return }
+                let config = TapticPreferences.loadConfig()
+                self.monitor.apply(config)
+                self.directLeftClickAction = config.directLeftClickAction
+                self.directRightClickAction = config.directRightClickAction
+                if self.menuBarMode != config.menuBarMode {
+                    self.menuBarMode = config.menuBarMode
+                    self.applyMenuBarMode()
+                }
+                self.refreshUI(notifyHelper: false)
+            },
+            TapticIPC.observe(TapticIPC.NotificationName.requestPermission) { [weak self] _ in
+                self?.requestAccessibilityPermission()
+            },
+            TapticIPC.observe(TapticIPC.NotificationName.setLaunchAtLogin) { [weak self] payload in
+                guard let self, self.monitor.isRunning else { return }
+                let shouldEnable = (payload == "true")
+                do {
+                    if shouldEnable {
+                        try SMAppService.mainApp.register()
+                    } else {
+                        try SMAppService.mainApp.unregister()
                     }
-                    self.refreshUI(notifyHelper: false)
+                } catch {
+                    // Revert UI state on failure via publishRuntimeStatus.
                 }
-            }
-        )
-
-        ipcObservers.append(
-            center.addObserver(
-                forName: TapticIPC.NotificationName.requestPermission,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.requestAccessibilityPermission()
+                self.publishRuntimeStatus(force: true)
+            },
+            TapticIPC.observe(TapticIPC.NotificationName.testPulse) { [weak self] payload in
+                guard let self, let payload, let kind = TapticIPC.PulseKind(rawValue: payload) else { return }
+                switch kind {
+                case .keyDown:
+                    self.engine.trigger(resolvedPulse: self.monitor.resolvedKeyDownPulse)
+                case .heavyKey:
+                    self.engine.trigger(resolvedPulse: self.monitor.resolvedHeavyKeyPulse)
+                case .keyUp:
+                    self.engine.trigger(resolvedPulse: self.monitor.resolvedKeyUpPulse)
                 }
+            },
+            TapticIPC.observe(TapticIPC.NotificationName.quitApp) { [weak self] _ in
+                self?.quitApp()
             }
-        )
-
-        ipcObservers.append(
-            center.addObserver(
-                forName: TapticIPC.NotificationName.setLaunchAtLogin,
-                object: nil,
-                queue: .main
-            ) { [weak self] notification in
-                let raw = notification.object as? String
-                Task { @MainActor [weak self] in
-                    guard let self, self.monitor.isRunning else { return }
-                    let shouldEnable = (raw == "true")
-                    do {
-                        if shouldEnable {
-                            try SMAppService.mainApp.register()
-                        } else {
-                            try SMAppService.mainApp.unregister()
-                        }
-                    } catch {
-                        // Revert UI state on failure via publishRuntimeStatus.
-                    }
-                    self.publishRuntimeStatus()
-                }
-            }
-        )
-
-        ipcObservers.append(
-            center.addObserver(
-                forName: TapticIPC.NotificationName.testPulse,
-                object: nil,
-                queue: .main
-            ) { [weak self] notification in
-                let raw = notification.object as? String
-                Task { @MainActor [weak self] in
-                    guard let self, let raw, let kind = TapticIPC.PulseKind(rawValue: raw) else { return }
-                    switch kind {
-                    case .keyDown:
-                        self.engine.trigger(self.monitor.keyDownPulse, strength: self.monitor.strength)
-                    case .heavyKey:
-                        self.engine.trigger(self.monitor.heavyKeyPulse, strength: self.monitor.strength)
-                    case .keyUp:
-                        self.engine.trigger(self.monitor.keyUpPulse, strength: self.monitor.strength)
-                    }
-                }
-            }
-        )
-
-        ipcObservers.append(
-            center.addObserver(
-                forName: TapticIPC.NotificationName.quitApp,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.quitApp()
-                }
-            }
-        )
+        ]
     }
 
     private func currentConfig() -> TapticPreferences.Config {
@@ -306,12 +256,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return config
     }
 
-    private func publishRuntimeStatus() {
+    private func publishRuntimeStatus(force: Bool = false) {
         let status = TapticPreferences.RuntimeStatus(
             hasPermission: monitor.isRunning,
             hasActuator: engine.isAvailable,
             launchAtLogin: SMAppService.mainApp.status == .enabled
         )
+        guard force || status != lastPublishedStatus else { return }
+        lastPublishedStatus = status
         TapticPreferences.saveRuntimeStatus(status)
         if settingsProcess?.isRunning == true {
             TapticIPC.post(TapticIPC.NotificationName.statusChanged)
@@ -397,14 +349,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if let button = statusItem?.button {
             let isActive = hasPermission && hasActuator && monitor.isEnabled
-            let image = MenuBarIcon.makeImage(showWaves: isActive)
-            image.accessibilityDescription = "TapticKeys"
-            button.image = image
+            let image = MenuBarIcon.image(showWaves: isActive)
+            if button.image !== image {
+                button.image = image
+            }
             button.appearsDisabled = !isActive
-            if menuBarMode == .directClick {
-                button.toolTip = directModeTooltip(isActive: isActive)
-            } else {
-                button.toolTip = nil
+            let newTooltip = (menuBarMode == .directClick) ? directModeTooltip(isActive: isActive) : nil
+            if button.toolTip != newTooltip {
+                button.toolTip = newTooltip
             }
         }
 
@@ -449,20 +401,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openSettings() {
-        publishRuntimeStatus()
+        publishRuntimeStatus(force: true)
 
         if let running = settingsProcess, running.isRunning {
             TapticIPC.post(TapticIPC.NotificationName.focusSettings)
             return
         }
 
-        let bundledHelperURL = Bundle.main.bundleURL
-            .appendingPathComponent("Contents/Helpers/TapticKeysSettings.app/Contents/MacOS/TapticKeysSettings")
-        let legacyHelperURL = Bundle.main.bundleURL
-            .appendingPathComponent("Contents/Helpers/TapticKeysSettings")
-        let helperURL = FileManager.default.isExecutableFile(atPath: bundledHelperURL.path)
-            ? bundledHelperURL
-            : legacyHelperURL
+        let helperURL = Bundle.main.bundleURL
+            .appending(path: "Contents/Helpers/TapticKeysSettings.app/Contents/MacOS/TapticKeysSettings")
 
         guard FileManager.default.isExecutableFile(atPath: helperURL.path) else { return }
 
@@ -488,40 +435,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func toggleEnabled() {
+    private func updateMonitorConfig(previewKeyDown: Bool = false, _ mutate: () -> Void) {
         guard monitor.isRunning else { return }
-        monitor.isEnabled.toggle()
+        mutate()
         TapticPreferences.saveConfig(currentConfig())
-        if monitor.isEnabled {
-            engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
+        if previewKeyDown {
+            engine.trigger(resolvedPulse: monitor.resolvedKeyDownPulse)
         }
         refreshUI()
     }
 
+    @objc private func toggleEnabled() {
+        updateMonitorConfig {
+            monitor.isEnabled.toggle()
+            if monitor.isEnabled {
+                engine.trigger(resolvedPulse: monitor.resolvedKeyDownPulse)
+            }
+        }
+    }
+
     @objc private func toggleKeyUp() {
-        guard monitor.isRunning else { return }
-        monitor.triggerOnKeyUp.toggle()
-        TapticPreferences.saveConfig(currentConfig())
-        refreshUI()
+        updateMonitorConfig {
+            monitor.triggerOnKeyUp.toggle()
+        }
     }
 
     @objc private func selectProfile(_ sender: NSMenuItem) {
-        guard monitor.isRunning,
-              let raw = sender.representedObject as? String,
+        guard let raw = sender.representedObject as? String,
               let profile = TapticEngine.Profile(rawValue: raw) else { return }
-        monitor.profile = profile
-        TapticPreferences.saveConfig(currentConfig())
-        engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
-        refreshUI()
+        updateMonitorConfig(previewKeyDown: true) {
+            monitor.profile = profile
+        }
     }
 
     @objc private func selectStrength(_ sender: NSMenuItem) {
-        guard monitor.isRunning,
-              let strength = TapticEngine.Strength(rawValue: sender.tag) else { return }
-        monitor.strength = strength
-        TapticPreferences.saveConfig(currentConfig())
-        engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
-        refreshUI()
+        guard let strength = TapticEngine.Strength(rawValue: sender.tag) else { return }
+        updateMonitorConfig(previewKeyDown: true) {
+            monitor.strength = strength
+        }
     }
 
     @objc private func requestAccessibilityPermission() {

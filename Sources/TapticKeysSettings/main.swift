@@ -1,12 +1,11 @@
 import AppKit
-import Foundation
 import TapticKeysCore
 
 @MainActor
 final class SettingsAppDelegate: NSObject, NSApplicationDelegate {
     private let appBundlePath: String
     private var windowController: SettingsWindowController?
-    private var focusObserver: NSObjectProtocol?
+    private var ipcObservers: [NSObjectProtocol] = []
 
     init(appBundlePath: String) {
         self.appBundlePath = appBundlePath
@@ -14,31 +13,25 @@ final class SettingsAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.applicationIconImage = NSWorkspace.shared.icon(forFile: appBundlePath)
+        let appIcon = NSWorkspace.shared.icon(forFile: appBundlePath)
+        NSApp.applicationIconImage = appIcon
         setupMinimalEditMenu()
 
-        let controller = SettingsWindowController(appBundlePath: appBundlePath) {
+        let controller = SettingsWindowController(appBundlePath: appBundlePath, appIcon: appIcon) {
             NSApp.terminate(nil)
         }
         self.windowController = controller
         controller.show()
 
-        focusObserver = DistributedNotificationCenter.default().addObserver(
-            forName: TapticIPC.NotificationName.focusSettings,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+        ipcObservers = [
+            TapticIPC.observe(TapticIPC.NotificationName.focusSettings) { [weak self] _ in
                 self?.windowController?.show()
             }
-        }
+        ]
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if let focusObserver {
-            DistributedNotificationCenter.default().removeObserver(focusObserver)
-        }
-        focusObserver = nil
+        TapticIPC.removeObservers(&ipcObservers)
     }
 
     /// Enables standard ⌘C / ⌘V / ⌘X / ⌘A / ⌘W shortcuts inside text fields while staying `.accessory`.
@@ -69,8 +62,7 @@ func resolveAppBundlePath() -> String {
     if let flagIndex = args.firstIndex(of: "--app-bundle"), args.indices.contains(flagIndex + 1) {
         return args[flagIndex + 1]
     }
-    // Helper bundle: TapticKeys.app/Contents/Helpers/TapticKeysSettings.app/Contents/MacOS/TapticKeysSettings
-    // Legacy binary: TapticKeys.app/Contents/Helpers/TapticKeysSettings
+    // Walk up from Contents/Helpers/TapticKeysSettings.app/Contents/MacOS/TapticKeysSettings to the outer .app bundle.
     var candidate = URL(fileURLWithPath: args[0]).deletingLastPathComponent()
     var enclosingAppBundle: String?
     while candidate.path != "/" {
@@ -79,14 +71,7 @@ func resolveAppBundlePath() -> String {
         }
         candidate = candidate.deletingLastPathComponent()
     }
-    if let enclosingAppBundle {
-        return enclosingAppBundle
-    }
-    return URL(fileURLWithPath: args[0])
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .path
+    return enclosingAppBundle ?? Bundle.main.bundlePath
 }
 
 MainActor.assumeIsolated {

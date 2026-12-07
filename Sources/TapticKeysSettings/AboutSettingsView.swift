@@ -1,6 +1,4 @@
-import AppKit
 import SwiftUI
-import TapticKeysCore
 
 /// App metadata and version summary pane.
 struct AboutSettingsView: View {

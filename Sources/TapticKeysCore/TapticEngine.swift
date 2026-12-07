@@ -139,7 +139,8 @@ public final class TapticEngine {
     private let mtActuatorActuate: MTActuatorActuateFn?
 
     private var actuator: UnsafeMutableRawPointer?
-    private var pendingSecondaryWorkItem: DispatchWorkItem?
+    private var secondaryTimer: DispatchSourceTimer?
+    private var pendingSecondaryID: Int32 = 0
 
     /// Returns `true` when an open Force Touch trackpad actuator is ready.
     public var isAvailable: Bool {
@@ -180,11 +181,7 @@ public final class TapticEngine {
     public func openActuator() -> Bool {
         closeActuator()
 
-        guard
-            let mtDeviceGetDeviceID,
-            let mtActuatorCreateFromDeviceID,
-            let mtActuatorOpen
-        else {
+        guard mtDeviceGetDeviceID != nil, mtActuatorCreateFromDeviceID != nil, mtActuatorOpen != nil else {
             return false
         }
 
@@ -192,23 +189,15 @@ public final class TapticEngine {
             let count = CFArrayGetCount(devicesRef)
             for idx in 0..<count {
                 guard let rawDevice = CFArrayGetValueAtIndex(devicesRef, idx) else { continue }
-                let device = UnsafeMutableRawPointer(mutating: rawDevice)
-                var deviceID: UInt64 = 0
-                if mtDeviceGetDeviceID(device, &deviceID) == 0,
-                   let created = mtActuatorCreateFromDeviceID(deviceID),
-                   mtActuatorOpen(created) == 0 {
-                    actuator = created
+                if openActuator(for: UnsafeMutableRawPointer(mutating: rawDevice)) {
                     return true
                 }
             }
         }
 
         if let defaultDevice = mtDeviceCreateDefault?() {
-            var deviceID: UInt64 = 0
-            if mtDeviceGetDeviceID(defaultDevice, &deviceID) == 0,
-               let created = mtActuatorCreateFromDeviceID(deviceID),
-               mtActuatorOpen(created) == 0 {
-                actuator = created
+            defer { Unmanaged<AnyObject>.fromOpaque(defaultDevice).release() }
+            if openActuator(for: defaultDevice) {
                 return true
             }
         }
@@ -216,10 +205,31 @@ public final class TapticEngine {
         return false
     }
 
+    private func openActuator(for device: UnsafeMutableRawPointer) -> Bool {
+        guard let mtDeviceGetDeviceID, let mtActuatorCreateFromDeviceID, let mtActuatorOpen else {
+            return false
+        }
+        var deviceID: UInt64 = 0
+        guard mtDeviceGetDeviceID(device, &deviceID) == 0,
+              let created = mtActuatorCreateFromDeviceID(deviceID) else {
+            return false
+        }
+        if mtActuatorOpen(created) == 0 {
+            actuator = created
+            return true
+        }
+        Unmanaged<AnyObject>.fromOpaque(created).release()
+        return false
+    }
+
     /// Closes and releases the active trackpad actuator handle.
     public func closeActuator() {
-        pendingSecondaryWorkItem?.cancel()
-        pendingSecondaryWorkItem = nil
+        cancelPendingSecondaryPulse()
+        if let timer = secondaryTimer {
+            timer.setEventHandler {}
+            timer.cancel()
+            secondaryTimer = nil
+        }
         guard let actuator else { return }
         _ = mtActuatorClose?(actuator)
         Unmanaged<AnyObject>.fromOpaque(actuator).release()
@@ -248,25 +258,50 @@ public final class TapticEngine {
         return Pulse(primaryID: primary)
     }
 
-    /// Triggers a `Pulse` scaled by `strength`, cancelling any pending secondary tap from an earlier keystroke.
+    /// Triggers a pre-resolved `Pulse` without allocation, cancelling any pending secondary tap.
     @inline(__always)
-    public func trigger(_ pulse: Pulse, strength: Strength = .firm) {
-        let resolved = resolvedPulse(from: pulse, strength: strength)
-        pendingSecondaryWorkItem?.cancel()
-        pendingSecondaryWorkItem = nil
+    public func trigger(resolvedPulse resolved: Pulse) {
+        if pendingSecondaryID != 0 {
+            cancelPendingSecondaryPulse()
+        }
 
         trigger(actuationID: resolved.primaryID)
 
         if let secondaryID = resolved.secondaryID {
-            let workItem = DispatchWorkItem { [weak self] in
-                self?.trigger(actuationID: secondaryID)
-            }
-            pendingSecondaryWorkItem = workItem
-            DispatchQueue.main.asyncAfter(
-                deadline: .now() + .milliseconds(resolved.secondaryDelayMs),
-                execute: workItem
-            )
+            scheduleSecondaryPulse(actuationID: secondaryID, delayMs: resolved.secondaryDelayMs)
         }
+    }
+
+    @inline(__always)
+    private func cancelPendingSecondaryPulse() {
+        pendingSecondaryID = 0
+        secondaryTimer?.schedule(deadline: .distantFuture)
+    }
+
+    private func scheduleSecondaryPulse(actuationID: Int32, delayMs: Int) {
+        pendingSecondaryID = actuationID
+        let timer = ensureSecondaryTimer()
+        timer.schedule(
+            deadline: .now() + .milliseconds(delayMs),
+            repeating: .never,
+            leeway: .milliseconds(1)
+        )
+    }
+
+    private func ensureSecondaryTimer() -> DispatchSourceTimer {
+        if let secondaryTimer {
+            return secondaryTimer
+        }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.pendingSecondaryID != 0 else { return }
+            let id = self.pendingSecondaryID
+            self.pendingSecondaryID = 0
+            self.trigger(actuationID: id)
+        }
+        timer.resume()
+        secondaryTimer = timer
+        return timer
     }
 
     /// Triggers a single raw hardware actuation ID immediately.
@@ -288,11 +323,19 @@ public final class TapticEngine {
         }
     }
 
+    @inline(__always)
     private func scaledActuationID(_ baseID: Int32, by offset: Int) -> Int32 {
         guard offset != 0 else { return baseID }
-        let normalizedID = (baseID == 16) ? 15 : baseID
-        guard let index = Self.intensityLadder.firstIndex(of: normalizedID) else {
-            return baseID
+        let index: Int
+        switch baseID {
+        case 15, 16: index = 0
+        case 1: index = 1
+        case 2: index = 2
+        case 3: index = 3
+        case 4: index = 4
+        case 5: index = 5
+        case 6: index = 6
+        default: return baseID
         }
         let clampedIndex = max(0, min(Self.intensityLadder.count - 1, index + offset))
         return Self.intensityLadder[clampedIndex]

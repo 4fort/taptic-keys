@@ -1,6 +1,4 @@
-import AppKit
 import SwiftUI
-import TapticKeysCore
 
 /// General status banner and core behavior toggles.
 struct GeneralSettingsView: View {
@@ -75,7 +73,7 @@ struct GeneralSettingsView: View {
                         }
                     } else {
                         SettingsPillButton("Test Pulse", systemImage: "waveform") {
-                            viewModel.testKeyDown()
+                            viewModel.testPulse(.keyDown)
                         }
                     }
                 }
@@ -84,21 +82,19 @@ struct GeneralSettingsView: View {
             }
 
             SettingsSection("Startup & Feedback") {
-                SettingsRow("Enable Taptic Feedback", subtitle: "Trigger trackpad haptics on every keystroke") {
-                    Toggle("Enable Taptic Feedback", isOn: $viewModel.isEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                }
+                SettingsToggleRow(
+                    "Enable Taptic Feedback",
+                    subtitle: "Trigger trackpad haptics on every keystroke",
+                    isOn: $viewModel.isEnabled
+                )
 
                 SettingsDivider()
 
-                SettingsRow("Open at Login", subtitle: "Start TapticKeys automatically when you sign in") {
-                    Toggle("Open at Login", isOn: $viewModel.launchAtLogin)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                }
+                SettingsToggleRow(
+                    "Open at Login",
+                    subtitle: "Start TapticKeys automatically when you sign in",
+                    isOn: $viewModel.launchAtLogin
+                )
             }
             .requiresAccessibilityPermission(viewModel.hasPermission)
         }

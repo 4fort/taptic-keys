@@ -1,11 +1,18 @@
 import AppKit
-import CoreGraphics
 
-/// Renders the Option 1 sculpted keycap + haptic waves emblem as a crisp vector template `NSImage`.
+/// Renders the Option 1 sculpted keycap + haptic waves emblem as a cached vector template `NSImage`.
+@MainActor
 enum MenuBarIcon {
-    /// Creates a monochrome template image sized for the macOS menu bar.
+    private static let activeImage: NSImage = makeImage(showWaves: true)
+    private static let inactiveImage: NSImage = makeImage(showWaves: false)
+
+    /// Returns a cached monochrome template image sized for the macOS menu bar.
     /// - Parameter showWaves: Includes the concentric haptic waves when `true` (active state).
-    static func makeImage(showWaves: Bool) -> NSImage {
+    static func image(showWaves: Bool) -> NSImage {
+        showWaves ? activeImage : inactiveImage
+    }
+
+    private static func makeImage(showWaves: Bool) -> NSImage {
         let size = NSSize(width: 22, height: 18)
         let image = NSImage(size: size, flipped: true) { rect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -97,6 +104,7 @@ enum MenuBarIcon {
             return true
         }
         image.isTemplate = true
+        image.accessibilityDescription = "TapticKeys"
         return image
     }
 }

@@ -63,21 +63,19 @@ struct FeelSettingsView: View {
 
                     SettingsDivider()
 
-                    SettingsRow("Distinct Heavy Keys", subtitle: "Space, Return, Tab, Delete, Escape, and modifiers") {
-                        Toggle("Distinct Heavy Keys", isOn: $viewModel.useDistinctHeavyKeys)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                    }
+                    SettingsToggleRow(
+                        "Distinct Heavy Keys",
+                        subtitle: "Space, Return, Tab, Delete, Escape, and modifiers",
+                        isOn: $viewModel.useDistinctHeavyKeys
+                    )
 
                     SettingsDivider()
 
-                    SettingsRow("Trigger on Key Up", subtitle: "Adds a subtle release pulse when lifting a key") {
-                        Toggle("Trigger on Key Up", isOn: $viewModel.triggerOnKeyUp)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                    }
+                    SettingsToggleRow(
+                        "Trigger on Key Up",
+                        subtitle: "Adds a subtle release pulse when lifting a key",
+                        isOn: $viewModel.triggerOnKeyUp
+                    )
                 }
 
                 SettingsSection("Live Preview") {
@@ -98,11 +96,11 @@ struct FeelSettingsView: View {
 
                         HStack(spacing: 8) {
                             SettingsPillButton("Test Standard Key", systemImage: "keyboard") {
-                                viewModel.testKeyDown()
+                                viewModel.testPulse(.keyDown)
                             }
 
                             SettingsPillButton("Test Heavy Key", systemImage: "return") {
-                                viewModel.testHeavyKey()
+                                viewModel.testPulse(.heavyKey)
                             }
 
                             Spacer()

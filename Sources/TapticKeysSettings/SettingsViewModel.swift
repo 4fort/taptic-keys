@@ -1,5 +1,5 @@
 import AppKit
-import Foundation
+import Combine
 import TapticKeysCore
 
 /// Observable view model for the on-demand `TapticKeysSettings` helper, synced with the main
@@ -8,9 +8,11 @@ import TapticKeysCore
 final class SettingsViewModel: ObservableObject {
     let appIcon: NSImage
     let appVersion: String
+    let diagnostics = KeyEventDiagnostics()
 
     private var isSyncing = false
     private var ipcObservers: [NSObjectProtocol] = []
+    private var previewTask: Task<Void, Never>?
 
     @Published var isEnabled: Bool = true {
         didSet {
@@ -72,13 +74,7 @@ final class SettingsViewModel: ObservableObject {
     }
 
     @Published var keyDownActuationID: Int32 = TapticEngine.Profile.pebble.keyDownPulse.primaryID {
-        didSet {
-            guard !isSyncing else { return }
-            isSyncing = true
-            profile = .custom
-            isSyncing = false
-            persistAndNotify(preview: .keyDown)
-        }
+        didSet { handleCustomActuationIDChange(preview: .keyDown) }
     }
 
     @Published var useDistinctHeavyKeys: Bool = true {
@@ -89,13 +85,7 @@ final class SettingsViewModel: ObservableObject {
     }
 
     @Published var heavyKeyActuationID: Int32 = TapticEngine.Profile.pebble.heavyKeyPulse.primaryID {
-        didSet {
-            guard !isSyncing else { return }
-            isSyncing = true
-            profile = .custom
-            isSyncing = false
-            persistAndNotify(preview: .heavyKey)
-        }
+        didSet { handleCustomActuationIDChange(preview: .heavyKey) }
     }
 
     @Published var triggerOnKeyUp: Bool = false {
@@ -106,21 +96,14 @@ final class SettingsViewModel: ObservableObject {
     }
 
     @Published var keyUpActuationID: Int32 = TapticEngine.Profile.pebble.keyUpPulse.primaryID {
-        didSet {
-            guard !isSyncing else { return }
-            isSyncing = true
-            profile = .custom
-            isSyncing = false
-            persistAndNotify(preview: .keyUp)
-        }
+        didSet { handleCustomActuationIDChange(preview: .keyUp) }
     }
 
     @Published private(set) var hasPermission: Bool = false
     @Published private(set) var hasActuator: Bool = false
-    @Published private(set) var lastKeyEvent: String = "—"
 
-    init(appBundlePath: String) {
-        self.appIcon = NSWorkspace.shared.icon(forFile: appBundlePath)
+    init(appBundlePath: String, appIcon: NSImage? = nil) {
+        self.appIcon = appIcon ?? NSWorkspace.shared.icon(forFile: appBundlePath)
         self.appVersion = Bundle(path: appBundlePath)?
             .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
 
@@ -129,48 +112,38 @@ final class SettingsViewModel: ObservableObject {
     }
 
     deinit {
-        for observer in ipcObservers {
-            DistributedNotificationCenter.default().removeObserver(observer)
-        }
+        previewTask?.cancel()
+        TapticIPC.removeObservers(&ipcObservers)
     }
 
-    /// Reloads both user configuration and runtime status from shared `UserDefaults`.
+    /// Reloads both user configuration and runtime status from shared `UserDefaults`,
+    /// updating published properties only when values actually differ.
     func refresh() {
         isSyncing = true
         defer { isSyncing = false }
 
         let config = TapticPreferences.loadConfig()
-        isEnabled = config.isEnabled
-        profile = config.profile
-        strength = config.strength
-        menuBarMode = config.menuBarMode
-        directLeftClickAction = config.directLeftClickAction
-        directRightClickAction = config.directRightClickAction
-        triggerOnKeyUp = config.triggerOnKeyUp
-        useDistinctHeavyKeys = config.useDistinctHeavyKeys
-        keyDownActuationID = config.keyDownActuationID
-        heavyKeyActuationID = config.heavyKeyActuationID
-        keyUpActuationID = config.keyUpActuationID
+        if isEnabled != config.isEnabled { isEnabled = config.isEnabled }
+        if profile != config.profile { profile = config.profile }
+        if strength != config.strength { strength = config.strength }
+        if menuBarMode != config.menuBarMode { menuBarMode = config.menuBarMode }
+        if directLeftClickAction != config.directLeftClickAction { directLeftClickAction = config.directLeftClickAction }
+        if directRightClickAction != config.directRightClickAction { directRightClickAction = config.directRightClickAction }
+        if triggerOnKeyUp != config.triggerOnKeyUp { triggerOnKeyUp = config.triggerOnKeyUp }
+        if useDistinctHeavyKeys != config.useDistinctHeavyKeys { useDistinctHeavyKeys = config.useDistinctHeavyKeys }
+        if keyDownActuationID != config.keyDownActuationID { keyDownActuationID = config.keyDownActuationID }
+        if heavyKeyActuationID != config.heavyKeyActuationID { heavyKeyActuationID = config.heavyKeyActuationID }
+        if keyUpActuationID != config.keyUpActuationID { keyUpActuationID = config.keyUpActuationID }
 
         let status = TapticPreferences.loadRuntimeStatus()
-        hasPermission = status.hasPermission
-        hasActuator = status.hasActuator
-        launchAtLogin = status.launchAtLogin
+        if hasPermission != status.hasPermission { hasPermission = status.hasPermission }
+        if hasActuator != status.hasActuator { hasActuator = status.hasActuator }
+        if launchAtLogin != status.launchAtLogin { launchAtLogin = status.launchAtLogin }
     }
 
-    /// Requests the main process to fire a standard key-down preview pulse.
-    func testKeyDown() {
-        TapticIPC.post(TapticIPC.NotificationName.testPulse, object: TapticIPC.PulseKind.keyDown.rawValue)
-    }
-
-    /// Requests the main process to fire a heavy-key preview pulse.
-    func testHeavyKey() {
-        TapticIPC.post(TapticIPC.NotificationName.testPulse, object: TapticIPC.PulseKind.heavyKey.rawValue)
-    }
-
-    /// Requests the main process to fire a key-up preview pulse.
-    func testKeyUp() {
-        TapticIPC.post(TapticIPC.NotificationName.testPulse, object: TapticIPC.PulseKind.keyUp.rawValue)
+    /// Requests the main process to fire a preview pulse of the specified kind.
+    func testPulse(_ kind: TapticIPC.PulseKind) {
+        TapticIPC.post(TapticIPC.NotificationName.testPulse, object: kind.rawValue)
     }
 
     /// Requests the main process to prompt for Accessibility permission and open System Settings.
@@ -182,19 +155,6 @@ final class SettingsViewModel: ObservableObject {
     func quitApp() {
         TapticIPC.post(TapticIPC.NotificationName.quitApp)
         NSApp.terminate(nil)
-    }
-
-    /// Returns a concise description of the given tactile profile.
-    func description(for profile: TapticEngine.Profile) -> String {
-        switch profile {
-        case .whisper: return "Ultra-light single tap for quiet feedback"
-        case .pebble: return "Balanced crisp tactile bump"
-        case .velvet: return "Deep, rounded tactile thump"
-        case .spark: return "Sharp, lively double-tap snap"
-        case .obsidian: return "Heavy, resonant low thud"
-        case .anvil: return "Bold mechanical double-snap"
-        case .custom: return "Manual actuation IDs configured in Advanced"
-        }
     }
 
     private func persistAndNotify(preview: TapticIPC.PulseKind?) {
@@ -219,53 +179,38 @@ final class SettingsViewModel: ObservableObject {
         TapticPreferences.saveConfig(config)
         TapticIPC.post(TapticIPC.NotificationName.configChanged, object: "settings")
 
+        previewTask?.cancel()
         if let preview {
             // Brief hop ensures the main process applies the new config before firing the preview.
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(20)) {
+            previewTask = Task {
+                try? await Task.sleep(for: .milliseconds(20))
+                guard !Task.isCancelled else { return }
                 TapticIPC.post(TapticIPC.NotificationName.testPulse, object: preview.rawValue)
             }
         }
     }
 
+    private func handleCustomActuationIDChange(preview: TapticIPC.PulseKind) {
+        guard !isSyncing else { return }
+        isSyncing = true
+        profile = .custom
+        isSyncing = false
+        persistAndNotify(preview: preview)
+    }
+
     private func setupIPCObservers() {
-        let center = DistributedNotificationCenter.default()
-
-        ipcObservers.append(
-            center.addObserver(
-                forName: TapticIPC.NotificationName.configChanged,
-                object: nil,
-                queue: .main
-            ) { [weak self] notification in
-                guard (notification.object as? String) != "settings" else { return }
-                Task { @MainActor [weak self] in
-                    self?.refresh()
-                }
+        ipcObservers = [
+            TapticIPC.observe(TapticIPC.NotificationName.configChanged) { [weak self] sender in
+                guard sender != "settings" else { return }
+                self?.refresh()
+            },
+            TapticIPC.observe(TapticIPC.NotificationName.statusChanged) { [weak self] _ in
+                self?.refresh()
+            },
+            TapticIPC.observe(TapticIPC.NotificationName.debugKeyEvent) { [weak self] text in
+                guard let text else { return }
+                self?.diagnostics.update(text)
             }
-        )
-
-        ipcObservers.append(
-            center.addObserver(
-                forName: TapticIPC.NotificationName.statusChanged,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.refresh()
-                }
-            }
-        )
-
-        ipcObservers.append(
-            center.addObserver(
-                forName: TapticIPC.NotificationName.debugKeyEvent,
-                object: nil,
-                queue: .main
-            ) { [weak self] notification in
-                guard let text = notification.object as? String else { return }
-                Task { @MainActor [weak self] in
-                    self?.lastKeyEvent = text
-                }
-            }
-        )
+        ]
     }
 }

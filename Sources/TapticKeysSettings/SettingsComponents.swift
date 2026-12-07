@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// Shared visual constants matching Raycast's crisp dark/light macOS Settings aesthetic.
@@ -164,15 +163,20 @@ struct SettingsSection<Content: View>: View {
     }
 }
 
-/// Full-inset hairline divider placed between rows inside a `SettingsSection`.
+/// Hairline divider placed between rows inside a `SettingsSection` or sidebar groups.
 struct SettingsDivider: View {
     @Environment(\.colorScheme) private var colorScheme
+    let inset: CGFloat
+
+    init(inset: CGFloat = SettingsStyle.rowHorizontalPadding) {
+        self.inset = inset
+    }
 
     var body: some View {
         Rectangle()
             .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.07))
             .frame(height: 0.75)
-            .padding(.horizontal, SettingsStyle.rowHorizontalPadding)
+            .padding(.horizontal, inset)
     }
 }
 
@@ -209,6 +213,46 @@ struct SettingsRow<Control: View>: View {
         }
         .padding(.horizontal, SettingsStyle.rowHorizontalPadding)
         .padding(.vertical, SettingsStyle.rowVerticalPadding)
+    }
+}
+
+/// Standard setting row paired with a compact trailing switch toggle.
+struct SettingsToggleRow: View {
+    let title: String
+    let subtitle: String?
+    @Binding var isOn: Bool
+
+    init(_ title: String, subtitle: String? = nil, isOn: Binding<Bool>) {
+        self.title = title
+        self.subtitle = subtitle
+        self._isOn = isOn
+    }
+
+    var body: some View {
+        SettingsRow(title, subtitle: subtitle) {
+            Toggle(title, isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
+    }
+}
+
+/// Subtle informational footnote displayed beneath a `SettingsSection`.
+struct SettingsFootnote: View {
+    let text: String
+    let systemImage: String
+
+    init(_ text: String, systemImage: String = "info.circle") {
+        self.text = text
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        Label(text, systemImage: systemImage)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
     }
 }
 

@@ -1,7 +1,5 @@
 import AppKit
 import ApplicationServices
-import CoreFoundation
-import Foundation
 import TapticKeysCore
 
 /// Low-overhead passive `CGEventTap` listener for global keystrokes.
@@ -9,49 +7,21 @@ final class KeyEventMonitor {
     private static let systemDefinedEventRawValue: UInt32 = 14
     private static let auxControlButtonsSubtype: Int16 = 8
 
-    private static let heavyKeyCodes: Set<Int64> = [
-        36,  // Return
-        48,  // Tab
-        49,  // Space
-        51,  // Delete (Backspace)
-        53,  // Escape
-        54,  // Right Command
-        55,  // Left Command
-        56,  // Left Shift
-        57,  // Caps Lock
-        58,  // Left Option
-        59,  // Left Control
-        60,  // Right Shift
-        61,  // Right Option
-        62,  // Right Control
-        63,  // Fn / Globe
-        76,  // Keypad Enter
-        117, // Forward Delete
-        179  // Globe / Fn (Apple Silicon)
-    ]
-
-    private static let modifierMasksByKeyCode: [Int64: CGEventFlags] = [
-        54: .maskCommand,
-        55: .maskCommand,
-        56: .maskShift,
-        60: .maskShift,
-        58: .maskAlternate,
-        61: .maskAlternate,
-        59: .maskControl,
-        62: .maskControl,
-        63: .maskSecondaryFn,
-        179: .maskSecondaryFn
-    ]
-
     private let engine: TapticEngine
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var pressedModifiers: Set<Int64> = []
+    private var pressedModifierBits: UInt16 = 0
 
     var isEnabled: Bool = true
     var triggerOnKeyUp: Bool = false
     var useDistinctHeavyKeys: Bool = true
-    var strength: TapticEngine.Strength = .firm
+    var strength: TapticEngine.Strength = .firm {
+        didSet {
+            if strength != oldValue {
+                recomputeResolvedPulses()
+            }
+        }
+    }
     var profile: TapticEngine.Profile = .pebble {
         didSet {
             guard profile != .custom else { return }
@@ -60,21 +30,60 @@ final class KeyEventMonitor {
             keyUpPulse = profile.keyUpPulse
         }
     }
-    var keyDownPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.keyDownPulse
-    var heavyKeyPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.heavyKeyPulse
-    var keyUpPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.keyUpPulse
+    private var keyDownPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.keyDownPulse {
+        didSet { resolvedKeyDownPulse = engine.resolvedPulse(from: keyDownPulse, strength: strength) }
+    }
+    private var heavyKeyPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.heavyKeyPulse {
+        didSet { resolvedHeavyKeyPulse = engine.resolvedPulse(from: heavyKeyPulse, strength: strength) }
+    }
+    private var keyUpPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.keyUpPulse {
+        didSet { resolvedKeyUpPulse = engine.resolvedPulse(from: keyUpPulse, strength: strength) }
+    }
 
-    var keyDownActuationID: Int32 {
+    private(set) var resolvedKeyDownPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.keyDownPulse
+    private(set) var resolvedHeavyKeyPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.heavyKeyPulse
+    private(set) var resolvedKeyUpPulse: TapticEngine.Pulse = TapticEngine.Profile.pebble.keyUpPulse
+
+    @inline(__always)
+    private static func isHeavyKey(_ keyCode: Int64) -> Bool {
+        switch keyCode {
+        case 36, 48, 49, 51, 53...63, 76, 117, 179:
+            true
+        default:
+            false
+        }
+    }
+
+    @inline(__always)
+    private static func modifierInfo(for keyCode: Int64) -> (bit: UInt16, mask: CGEventFlags)? {
+        switch keyCode {
+        case 54: (1 << 0, .maskCommand)
+        case 55: (1 << 1, .maskCommand)
+        case 56: (1 << 2, .maskShift)
+        case 58: (1 << 4, .maskAlternate)
+        case 59: (1 << 5, .maskControl)
+        case 60: (1 << 6, .maskShift)
+        case 61: (1 << 7, .maskAlternate)
+        case 62: (1 << 8, .maskControl)
+        case 63: (1 << 9, .maskSecondaryFn)
+        case 179: (1 << 10, .maskSecondaryFn)
+        default: nil
+        }
+    }
+
+    private static let capsLockBit: UInt16 = 1 << 3
+
+    private var keyDownActuationID: Int32 {
         get { keyDownPulse.primaryID }
         set { keyDownPulse = TapticEngine.Pulse(primaryID: newValue) }
     }
 
-    var heavyKeyActuationID: Int32 {
+    private var heavyKeyActuationID: Int32 {
         get { heavyKeyPulse.primaryID }
         set { heavyKeyPulse = TapticEngine.Pulse(primaryID: newValue) }
     }
 
-    var keyUpActuationID: Int32 {
+    private var keyUpActuationID: Int32 {
         get { keyUpPulse.primaryID }
         set { keyUpPulse = TapticEngine.Pulse(primaryID: newValue) }
     }
@@ -115,6 +124,13 @@ final class KeyEventMonitor {
 
     init(engine: TapticEngine) {
         self.engine = engine
+        recomputeResolvedPulses()
+    }
+
+    private func recomputeResolvedPulses() {
+        resolvedKeyDownPulse = engine.resolvedPulse(from: keyDownPulse, strength: strength)
+        resolvedHeavyKeyPulse = engine.resolvedPulse(from: heavyKeyPulse, strength: strength)
+        resolvedKeyUpPulse = engine.resolvedPulse(from: keyUpPulse, strength: strength)
     }
 
     deinit {
@@ -177,7 +193,7 @@ final class KeyEventMonitor {
         }
         eventTap = nil
         runLoopSource = nil
-        pressedModifiers.removeAll()
+        pressedModifierBits = 0
     }
 
     @inline(__always)
@@ -191,29 +207,31 @@ final class KeyEventMonitor {
 
         guard isEnabled else { return }
 
-        if type == .keyDown {
+        switch type {
+        case .keyDown:
             // Ignore key-repeat events while a key is held down.
             guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return }
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
             triggerKeyDown(for: keyCode)
-        } else if type == .keyUp {
+        case .keyUp:
             if triggerOnKeyUp {
-                engine.trigger(keyUpPulse, strength: strength)
+                engine.trigger(resolvedPulse: resolvedKeyUpPulse)
             }
-        } else if type == .flagsChanged {
+        case .flagsChanged:
             handleFlagsChanged(event)
-        } else if type.rawValue == Self.systemDefinedEventRawValue {
-            handleSystemDefined(event)
+        default:
+            if type.rawValue == Self.systemDefinedEventRawValue {
+                handleSystemDefined(event)
+            }
         }
     }
 
     @inline(__always)
     private func triggerKeyDown(for keyCode: Int64) {
-        let isHeavy = useDistinctHeavyKeys && Self.heavyKeyCodes.contains(keyCode)
-        let pulse = isHeavy ? heavyKeyPulse : keyDownPulse
-        engine.trigger(pulse, strength: strength)
+        let isHeavy = useDistinctHeavyKeys && Self.isHeavyKey(keyCode)
+        let resolved = isHeavy ? resolvedHeavyKeyPulse : resolvedKeyDownPulse
+        engine.trigger(resolvedPulse: resolved)
         if let onDebugEvent {
-            let resolved = engine.resolvedPulse(from: pulse, strength: strength)
             if let secondary = resolved.secondaryID {
                 onDebugEvent("keyDown code=\(keyCode) id=\(resolved.primaryID)+\(secondary)")
             } else {
@@ -228,27 +246,27 @@ final class KeyEventMonitor {
 
         if keyCode == 57 {
             // Caps Lock toggles its flag only on press, and fires flagsChanged on both press and release.
-            if pressedModifiers.contains(keyCode) {
-                pressedModifiers.remove(keyCode)
+            if (pressedModifierBits & Self.capsLockBit) != 0 {
+                pressedModifierBits &= ~Self.capsLockBit
                 if triggerOnKeyUp {
-                    engine.trigger(keyUpPulse, strength: strength)
+                    engine.trigger(resolvedPulse: resolvedKeyUpPulse)
                 }
             } else {
-                pressedModifiers.insert(keyCode)
+                pressedModifierBits |= Self.capsLockBit
                 triggerKeyDown(for: keyCode)
             }
             return
         }
 
-        guard let mask = Self.modifierMasksByKeyCode[keyCode] else { return }
+        guard let info = Self.modifierInfo(for: keyCode) else { return }
 
-        if !event.flags.contains(mask) || pressedModifiers.contains(keyCode) {
-            pressedModifiers.remove(keyCode)
+        if !event.flags.contains(info.mask) || (pressedModifierBits & info.bit) != 0 {
+            pressedModifierBits &= ~info.bit
             if triggerOnKeyUp {
-                engine.trigger(keyUpPulse, strength: strength)
+                engine.trigger(resolvedPulse: resolvedKeyUpPulse)
             }
         } else {
-            pressedModifiers.insert(keyCode)
+            pressedModifierBits |= info.bit
             triggerKeyDown(for: keyCode)
         }
     }
@@ -265,9 +283,9 @@ final class KeyEventMonitor {
         let isRepeat = (data1 & 0x01) != 0
 
         if keyState == 0x0A && !isRepeat {
-            engine.trigger(keyDownPulse, strength: strength)
+            engine.trigger(resolvedPulse: resolvedKeyDownPulse)
         } else if keyState == 0x0B && triggerOnKeyUp {
-            engine.trigger(keyUpPulse, strength: strength)
+            engine.trigger(resolvedPulse: resolvedKeyUpPulse)
         }
     }
 }

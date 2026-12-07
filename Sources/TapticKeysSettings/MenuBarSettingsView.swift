@@ -36,13 +36,7 @@ struct MenuBarSettingsView: View {
                     }
 
                     if viewModel.menuBarMode == .dropdownMenu {
-                        Label(
-                            "Tip: Choosing Menu uses slightly more memory than Direct mode.",
-                            systemImage: "info.circle"
-                        )
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
+                        SettingsFootnote("Tip: Choosing Menu uses slightly more memory than Direct mode.")
                     }
                 }
 
@@ -73,33 +67,15 @@ struct MenuBarSettingsView: View {
                         }
 
                         if hasDirectMenuAction {
-                            Label(
-                                "Tip: Choosing Show Menu uses slightly more memory when displaying the dropdown menu.",
-                                systemImage: "info.circle"
-                            )
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
+                            SettingsFootnote("Tip: Choosing Show Menu uses slightly more memory when displaying the dropdown menu.")
                         }
 
                         if !hasDirectSettingsAccess {
-                            Label(
-                                "Tip: Re-launch TapticKeys from Spotlight or Raycast anytime to open Settings.",
-                                systemImage: "info.circle"
-                            )
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
+                            SettingsFootnote("Tip: Re-launch TapticKeys from Spotlight or Raycast anytime to open Settings.")
                         }
                     }
                 } else if viewModel.menuBarMode == .hidden {
-                    Label(
-                        "TapticKeys keeps running in the background. Launch it from Spotlight, Raycast, or Finder whenever you want to open Settings.",
-                        systemImage: "info.circle"
-                    )
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
+                    SettingsFootnote("TapticKeys keeps running in the background. Launch it from Spotlight, Raycast, or Finder whenever you want to open Settings.")
                 }
             }
             .animation(.easeInOut(duration: 0.18), value: viewModel.menuBarMode)
