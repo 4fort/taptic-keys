@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private enum DefaultsKey {
         static let enabled = "tapticKeys.enabled"
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusMenuItem: NSMenuItem!
     private var enabledMenuItem: NSMenuItem!
     private var keyUpMenuItem: NSMenuItem!
+    private var strengthParentMenuItem: NSMenuItem!
     private var permissionMenuItem: NSMenuItem!
     private var profileMenuItems: [TapticEngine.Profile: NSMenuItem] = [:]
     private var strengthMenuItems: [TapticEngine.Strength: NSMenuItem] = [:]
@@ -85,8 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
+        menu.autoenablesItems = false
 
         statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
         statusMenuItem.isEnabled = false
@@ -116,8 +119,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(item)
         }
 
-        let strengthMenuItem = NSMenuItem(title: "Strength", action: nil, keyEquivalent: "")
+        strengthParentMenuItem = NSMenuItem(title: "Strength", action: nil, keyEquivalent: "")
         let strengthSubmenu = NSMenu()
+        strengthSubmenu.autoenablesItems = false
         for strength in TapticEngine.Strength.allCases {
             let item = NSMenuItem(title: strength.title, action: #selector(selectStrength(_:)), keyEquivalent: "")
             item.target = self
@@ -125,9 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             strengthMenuItems[strength] = item
             strengthSubmenu.addItem(item)
         }
-        strengthMenuItem.submenu = strengthSubmenu
+        strengthParentMenuItem.submenu = strengthSubmenu
         menu.addItem(.separator())
-        menu.addItem(strengthMenuItem)
+        menu.addItem(strengthParentMenuItem)
 
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
@@ -161,11 +165,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Poll briefly only until the user grants Accessibility permission in System Settings.
         if permissionTimer == nil {
             permissionTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                if KeyEventMonitor.hasAccessibilityPermission(prompt: false), self.monitor.start() {
-                    self.permissionTimer?.invalidate()
-                    self.permissionTimer = nil
-                    self.refreshUI()
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if KeyEventMonitor.hasAccessibilityPermission(prompt: false), self.monitor.start() {
+                        self.permissionTimer?.invalidate()
+                        self.permissionTimer = nil
+                        self.refreshUI()
+                    }
                 }
             }
         }
@@ -186,22 +192,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         enabledMenuItem.state = monitor.isEnabled ? .on : .off
+        enabledMenuItem.isEnabled = hasPermission
         keyUpMenuItem.state = monitor.triggerOnKeyUp ? .on : .off
+        keyUpMenuItem.isEnabled = hasPermission
+        strengthParentMenuItem.isEnabled = hasPermission
         permissionMenuItem.isHidden = hasPermission
 
         for (profile, item) in profileMenuItems {
             item.state = (profile == monitor.profile) ? .on : .off
+            item.isEnabled = hasPermission
         }
         for (strength, item) in strengthMenuItems {
             item.state = (strength == monitor.strength) ? .on : .off
+            item.isEnabled = hasPermission
         }
 
         if let button = statusItem.button {
-            let symbolName = (hasPermission && hasActuator && monitor.isEnabled) ? "keyboard" : "keyboard.badge.ellipsis"
-            let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "TapticKeys")
-            image?.isTemplate = true
+            let isActive = hasPermission && hasActuator && monitor.isEnabled
+            let image = MenuBarIcon.makeImage(showWaves: isActive)
+            image.accessibilityDescription = "TapticKeys"
             button.image = image
-            button.appearsDisabled = !(hasPermission && hasActuator && monitor.isEnabled)
+            button.appearsDisabled = !isActive
         }
 
         settingsController?.refresh()
@@ -218,6 +229,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 },
                 onRequestPermission: { [weak self] in
                     self?.requestAccessibilityPermission()
+                },
+                onClose: { [weak self] in
+                    self?.settingsController = nil
                 }
             )
         }
@@ -225,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleEnabled() {
+        guard monitor.isRunning else { return }
         monitor.isEnabled.toggle()
         savePreferences()
         if monitor.isEnabled {
@@ -234,13 +249,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleKeyUp() {
+        guard monitor.isRunning else { return }
         monitor.triggerOnKeyUp.toggle()
         savePreferences()
         refreshUI()
     }
 
     @objc private func selectProfile(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
+        guard monitor.isRunning,
+              let raw = sender.representedObject as? String,
               let profile = TapticEngine.Profile(rawValue: raw) else { return }
         monitor.profile = profile
         savePreferences()
@@ -249,7 +266,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func selectStrength(_ sender: NSMenuItem) {
-        guard let strength = TapticEngine.Strength(rawValue: sender.tag) else { return }
+        guard monitor.isRunning,
+              let strength = TapticEngine.Strength(rawValue: sender.tag) else { return }
         monitor.strength = strength
         savePreferences()
         engine.trigger(monitor.keyDownPulse, strength: monitor.strength)
