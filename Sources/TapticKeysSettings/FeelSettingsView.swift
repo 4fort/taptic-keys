@@ -1,4 +1,5 @@
 import SwiftUI
+import TapticKeysCore
 
 /// Tactile preset card grid, strength strip, everyday key behavior toggles, and live preview.
 struct FeelSettingsView: View {

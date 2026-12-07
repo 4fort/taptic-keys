@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TapticKeysCore
 
 /// General status banner and core behavior toggles.
 struct GeneralSettingsView: View {
@@ -40,7 +41,7 @@ struct GeneralSettingsView: View {
             SettingsSection {
                 HStack(spacing: 14) {
                     ZStack(alignment: .bottomTrailing) {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                        Image(nsImage: viewModel.appIcon)
                             .resizable()
                             .frame(width: 44, height: 44)
                             .accessibilityHidden(true)

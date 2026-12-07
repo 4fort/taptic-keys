@@ -1,23 +1,16 @@
 import AppKit
 import SwiftUI
+import TapticKeysCore
 
 /// App metadata and version summary pane.
 struct AboutSettingsView: View {
     @ObservedObject var viewModel: SettingsViewModel
 
-    private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
-    }
-
-    private var appIcon: NSImage {
-        NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             SettingsSection {
                 HStack(spacing: 16) {
-                    Image(nsImage: appIcon)
+                    Image(nsImage: viewModel.appIcon)
                         .resizable()
                         .frame(width: 64, height: 64)
                         .accessibilityHidden(true)
@@ -28,7 +21,7 @@ struct AboutSettingsView: View {
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(.primary)
 
-                            Text("v\(appVersion)")
+                            Text("v\(viewModel.appVersion)")
                                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 7)

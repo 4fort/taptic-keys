@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TapticKeysCore
 
 /// Raycast-inspired frameless Settings shell with translucent sidebar, search, and Liquid Glass history pill.
 struct SettingsView: View {
@@ -12,7 +13,7 @@ struct SettingsView: View {
     @State private var searchQuery: String = ""
 
     private var filteredPrimaryCategories: [SettingsCategory] {
-        [SettingsCategory.general, .feel, .advanced].filter { $0.matches(query: searchQuery) }
+        [SettingsCategory.general, .feel, .menuBar, .advanced].filter { $0.matches(query: searchQuery) }
     }
 
     private var filteredSecondaryCategories: [SettingsCategory] {
@@ -53,7 +54,7 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(detailBackground.ignoresSafeArea())
         }
-        .frame(minWidth: 700, minHeight: 480)
+        .frame(minWidth: 760, minHeight: 480)
         .onChange(of: searchQuery) { newValue in
             guard !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             let allMatches = filteredPrimaryCategories + filteredSecondaryCategories
@@ -106,6 +107,30 @@ struct SettingsView: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 12)
             }
+
+            Rectangle()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.07))
+                .frame(height: 1)
+                .padding(.horizontal, 12)
+
+            Button {
+                viewModel.quitApp()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "power")
+                        .font(.system(size: 12, weight: .medium))
+                    Text("Quit TapticKeys")
+                        .font(.system(size: 12.5, weight: .medium))
+                    Spacer()
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 12)
         }
         .ignoresSafeArea(.container, edges: .top)
     }
@@ -149,7 +174,7 @@ struct SettingsView: View {
 
     private var appStatusHeader: some View {
         HStack(spacing: 10) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+            Image(nsImage: viewModel.appIcon)
                 .resizable()
                 .frame(width: 28, height: 28)
                 .accessibilityHidden(true)
@@ -224,6 +249,8 @@ struct SettingsView: View {
                         GeneralSettingsView(viewModel: viewModel)
                     case .feel:
                         FeelSettingsView(viewModel: viewModel)
+                    case .menuBar:
+                        MenuBarSettingsView(viewModel: viewModel)
                     case .advanced:
                         AdvancedSettingsView(viewModel: viewModel)
                     case .about:

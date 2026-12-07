@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreFoundation
 import Foundation
+import TapticKeysCore
 
 /// Low-overhead passive `CGEventTap` listener for global keystrokes.
 final class KeyEventMonitor {
@@ -79,6 +80,34 @@ final class KeyEventMonitor {
     }
 
     var onDebugEvent: ((String) -> Void)?
+
+    /// Applies a persisted `Config` snapshot to the active event monitor.
+    func apply(_ config: TapticPreferences.Config) {
+        isEnabled = config.isEnabled
+        triggerOnKeyUp = config.triggerOnKeyUp
+        useDistinctHeavyKeys = config.useDistinctHeavyKeys
+        strength = config.strength
+        profile = config.profile
+        if config.profile == .custom {
+            keyDownActuationID = config.keyDownActuationID
+            heavyKeyActuationID = config.heavyKeyActuationID
+            keyUpActuationID = config.keyUpActuationID
+        }
+    }
+
+    /// Captures the monitor's current settings as a `Config` snapshot.
+    func currentConfig() -> TapticPreferences.Config {
+        TapticPreferences.Config(
+            isEnabled: isEnabled,
+            profile: profile,
+            strength: strength,
+            triggerOnKeyUp: triggerOnKeyUp,
+            useDistinctHeavyKeys: useDistinctHeavyKeys,
+            keyDownActuationID: keyDownActuationID,
+            heavyKeyActuationID: heavyKeyActuationID,
+            keyUpActuationID: keyUpActuationID
+        )
+    }
 
     var isRunning: Bool {
         eventTap != nil

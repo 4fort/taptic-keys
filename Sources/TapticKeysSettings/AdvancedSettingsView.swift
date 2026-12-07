@@ -1,4 +1,5 @@
 import SwiftUI
+import TapticKeysCore
 
 /// Raw hardware actuation ID tuning and live system/event diagnostics.
 struct AdvancedSettingsView: View {
