@@ -19,12 +19,22 @@ A lightweight macOS menu-bar utility written in pure **Swift + AppKit** that tri
 - macOS 13.0 (Ventura) or later (Universal binary: Apple Silicon & Intel)
 - A Mac with a Force Touch trackpad (MacBook Pro/Air or external Magic Trackpad)
 
-## Download & Install (`.dmg`)
+## Download & Install
+
+### Quick Install (Terminal — no Gatekeeper prompt)
+
+Downloads the latest release `.dmg`, installs `TapticKeys.app` into `/Applications`, and opens it without the browser quarantine flag:
+
+```zsh
+curl -fsSL https://raw.githubusercontent.com/4fort/taptic-keys/main/scripts/install.sh | zsh
+```
+
+### Direct `.dmg` Download
 
 1. Download **`TapticKeys.dmg`** from [GitHub Releases](https://github.com/4fort/taptic-keys/releases/latest/download/TapticKeys.dmg).
 2. Open the `.dmg` and drag **TapticKeys.app** into **Applications**.
-3. **First launch (unsigned open-source app):** Because TapticKeys is free and open source without a paid Apple Developer ID, macOS Gatekeeper will block it the first time you open it. To allow it:
-   - Try opening `TapticKeys`, then go to **System Settings → Privacy & Security** and click **Open Anyway**, **or**
+3. **First launch (unsigned open-source app):** Because TapticKeys is free and open source without a paid Apple Developer ID, macOS Gatekeeper will show a *"Not Opened"* dialog the first time you open it:
+   - Click **Done** (not *Move to Trash*), then open **System Settings → Privacy & Security** and click **Open Anyway**, **or**
    - Clear the quarantine flag in Terminal:
      ```zsh
      xattr -cr /Applications/TapticKeys.app
