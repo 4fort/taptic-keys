@@ -60,6 +60,19 @@ open build/TapticKeys.app
 ./scripts/release.sh 0.1.0
 ```
 
+## Uninstall
+
+TapticKeys doesn’t install any background LaunchAgents or daemons — only `/Applications/TapticKeys.app` and one preferences domain (`com.local.TapticKeys`).
+
+1. Quit TapticKeys (and turn off **Open at Login** if enabled), then drag **TapticKeys.app** from **Applications** to Trash — or remove it in Terminal:
+   ```zsh
+   osascript -e 'tell application "TapticKeys" to quit' 2>/dev/null || true
+   pkill -x TapticKeysSettings 2>/dev/null || true
+   rm -rf /Applications/TapticKeys.app
+   defaults delete com.local.TapticKeys 2>/dev/null || true
+   ```
+2. *(Optional)* Remove **TapticKeys** from **System Settings → Privacy & Security → Accessibility** (and **General → Login Items & Extensions** if Open at Login was enabled).
+
 ## How It Works
 
 1. `KeyEventMonitor` attaches a `.listenOnly` `CGEventTap` on the main run loop to observe `keyDown`, `keyUp`, `flagsChanged`, and media key events.
