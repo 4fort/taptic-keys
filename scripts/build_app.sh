@@ -4,8 +4,32 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+UNIVERSAL=0
+for arg in "$@"; do
+    case "$arg" in
+        --universal)
+            UNIVERSAL=1
+            ;;
+        -h|--help)
+            echo "Usage: $0 [--universal]"
+            echo "  --universal  Build a universal (arm64 + x86_64) app bundle"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            exit 1
+            ;;
+    esac
+done
+
 SDK_VERSION="$(xcrun --show-sdk-version)"
-swift build -c release
+BUILD_ARGS=(-c release)
+if [ "$UNIVERSAL" -eq 1 ]; then
+    BUILD_ARGS+=(--arch arm64 --arch x86_64)
+fi
+
+swift build "${BUILD_ARGS[@]}"
+BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
 
 APP_DIR="$ROOT_DIR/build/TapticKeys.app"
 HELPER_APP="$APP_DIR/Contents/Helpers/TapticKeysSettings.app"
@@ -16,8 +40,8 @@ mkdir -p \
     "$HELPER_APP/Contents/MacOS" \
     "$HELPER_APP/Contents/Resources"
 
-cp "$ROOT_DIR/.build/release/TapticKeys" "$APP_DIR/Contents/MacOS/TapticKeys"
-cp "$ROOT_DIR/.build/release/TapticKeysSettings" "$HELPER_APP/Contents/MacOS/TapticKeysSettings"
+cp "$BIN_DIR/TapticKeys" "$APP_DIR/Contents/MacOS/TapticKeys"
+cp "$BIN_DIR/TapticKeysSettings" "$HELPER_APP/Contents/MacOS/TapticKeysSettings"
 
 # SwiftPM sets Mach-O sdk == minos (13.0), which forces macOS 26+ into legacy window chrome.
 # Stamp the host SDK version on both binaries while keeping minos 13.0 for backwards compatibility.
@@ -58,4 +82,8 @@ codesign --force --deep --sign - "$APP_DIR"
 # Refresh LaunchServices so Finder, Dock, and window switchers pick up updated app icons immediately.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_DIR"
 
-echo "Built $APP_DIR"
+if [ "$UNIVERSAL" -eq 1 ]; then
+    echo "Built universal $APP_DIR (arm64 + x86_64)"
+else
+    echo "Built $APP_DIR"
+fi
