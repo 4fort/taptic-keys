@@ -13,23 +13,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         let hostingController = NSHostingController(rootView: SettingsView(viewModel: viewModel))
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 820, height: 520),
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 540),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "TapticKeys Settings"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
-        let toolbar = NSToolbar(identifier: "TapticKeysSettingsToolbar")
-        toolbar.showsBaselineSeparator = false
-        window.toolbar = toolbar
+        window.titlebarSeparatorStyle = .automatic
         window.isMovableByWindowBackground = true
-        window.minSize = NSSize(width: 760, height: 480)
+        window.minSize = NSSize(width: 820, height: 480)
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.moveToActiveSpace]
         window.contentViewController = hostingController
+        window.setContentSize(NSSize(width: 900, height: 540))
         window.center()
 
         super.init(window: window)

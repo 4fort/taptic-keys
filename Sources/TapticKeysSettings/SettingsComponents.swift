@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Shared visual constants matching Raycast's crisp dark/light macOS Settings aesthetic.
 enum SettingsStyle {
-    static let sidebarWidth: CGFloat = 216
+    static let sidebarWidth: CGFloat = 244
     static let cardCornerRadius: CGFloat = 12
     static let controlCornerRadius: CGFloat = 8
     static let rowHorizontalPadding: CGFloat = 16
@@ -343,9 +343,6 @@ struct SettingsInlineMenu<T: Hashable>: View {
                 Text(label(selection))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.primary)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)

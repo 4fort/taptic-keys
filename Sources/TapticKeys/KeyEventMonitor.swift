@@ -73,20 +73,7 @@ final class KeyEventMonitor {
 
     private static let capsLockBit: UInt16 = 1 << 3
 
-    private var keyDownActuationID: Int32 {
-        get { keyDownPulse.primaryID }
-        set { keyDownPulse = TapticEngine.Pulse(primaryID: newValue) }
-    }
-
-    private var heavyKeyActuationID: Int32 {
-        get { heavyKeyPulse.primaryID }
-        set { heavyKeyPulse = TapticEngine.Pulse(primaryID: newValue) }
-    }
-
-    private var keyUpActuationID: Int32 {
-        get { keyUpPulse.primaryID }
-        set { keyUpPulse = TapticEngine.Pulse(primaryID: newValue) }
-    }
+    private var customTuning: TapticEngine.CustomTuning = TapticEngine.CustomTuning()
 
     var onDebugEvent: ((String) -> Void)?
 
@@ -96,11 +83,20 @@ final class KeyEventMonitor {
         triggerOnKeyUp = config.triggerOnKeyUp
         useDistinctHeavyKeys = config.useDistinctHeavyKeys
         strength = config.strength
+        customTuning = config.customTuning
         profile = config.profile
         if config.profile == .custom {
-            keyDownActuationID = config.keyDownActuationID
-            heavyKeyActuationID = config.heavyKeyActuationID
-            keyUpActuationID = config.keyUpActuationID
+            keyDownPulse = TapticEngine.Pulse(
+                primaryID: config.keyDownActuationID,
+                secondaryID: config.customKeyDownSecondaryID,
+                secondaryDelayMs: config.customKeyDownSecondaryDelayMs
+            )
+            heavyKeyPulse = TapticEngine.Pulse(
+                primaryID: config.heavyKeyActuationID,
+                secondaryID: config.customHeavySecondaryID,
+                secondaryDelayMs: config.customHeavySecondaryDelayMs
+            )
+            keyUpPulse = TapticEngine.Pulse(primaryID: config.keyUpActuationID)
         }
     }
 
@@ -112,9 +108,14 @@ final class KeyEventMonitor {
             strength: strength,
             triggerOnKeyUp: triggerOnKeyUp,
             useDistinctHeavyKeys: useDistinctHeavyKeys,
-            keyDownActuationID: keyDownActuationID,
-            heavyKeyActuationID: heavyKeyActuationID,
-            keyUpActuationID: keyUpActuationID
+            keyDownActuationID: keyDownPulse.primaryID,
+            heavyKeyActuationID: heavyKeyPulse.primaryID,
+            keyUpActuationID: keyUpPulse.primaryID,
+            customTuning: customTuning,
+            customKeyDownSecondaryID: keyDownPulse.secondaryID,
+            customKeyDownSecondaryDelayMs: keyDownPulse.secondaryDelayMs,
+            customHeavySecondaryID: heavyKeyPulse.secondaryID,
+            customHeavySecondaryDelayMs: heavyKeyPulse.secondaryDelayMs
         )
     }
 

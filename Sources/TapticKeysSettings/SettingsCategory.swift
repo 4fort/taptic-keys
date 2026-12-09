@@ -38,7 +38,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general:
             return ["general", "status", "enable", "enabled", "accessibility", "permission", "login", "startup", "launch", "quit"]
         case .feel:
-            return ["feel", "preset", "presets", "strength", "soft", "medium", "firm", "max", "whisper", "pebble", "velvet", "spark", "obsidian", "anvil", "heavy", "key up", "release", "preview", "test"]
+            return ["feel", "preset", "presets", "custom", "studio", "pad", "intensity", "thock", "clack", "strength", "soft", "medium", "firm", "max", "whisper", "pebble", "velvet", "spark", "obsidian", "anvil", "heavy", "key up", "release", "preview", "test"]
         case .menuBar:
             return ["menu bar", "menubar", "icon", "hidden", "direct", "dropdown", "menu", "left click", "right click", "click", "pause", "toggle", "settings", "action"]
         case .advanced:

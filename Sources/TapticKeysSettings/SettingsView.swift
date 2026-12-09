@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var history: [SettingsCategory] = [.general]
     @State private var historyIndex: Int = 0
     @State private var searchQuery: String = ""
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     private var filteredPrimaryCategories: [SettingsCategory] {
         [SettingsCategory.general, .feel, .menuBar, .advanced].filter { $0.matches(query: searchQuery) }
@@ -38,21 +39,40 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
-                .frame(width: SettingsStyle.sidebarWidth)
-                .background(SidebarMaterialBackground().ignoresSafeArea())
-
-            Rectangle()
-                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.09))
-                .frame(width: 1)
-                .ignoresSafeArea()
-
+                .frame(minWidth: SettingsStyle.sidebarWidth)
+                .navigationSplitViewColumnWidth(
+                    min: SettingsStyle.sidebarWidth,
+                    ideal: SettingsStyle.sidebarWidth,
+                    max: SettingsStyle.sidebarWidth + 24
+                )
+                .modifier(HideSidebarToggleModifier())
+        } detail: {
             detailPane
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(detailBackground.ignoresSafeArea())
+                .navigationTitle(selectedCategory.rawValue)
+                .toolbar {
+                    ToolbarItemGroup(placement: .navigation) {
+                        Button {
+                            goBack()
+                        } label: {
+                            Label("Back", systemImage: "chevron.left")
+                        }
+                        .disabled(!canGoBack)
+
+                        Button {
+                            goForward()
+                        } label: {
+                            Label("Forward", systemImage: "chevron.right")
+                        }
+                        .disabled(!canGoForward)
+                    }
+                }
         }
-        .frame(minWidth: 760, minHeight: 480)
+        .navigationSplitViewStyle(.balanced)
+        .frame(minWidth: 820, idealWidth: 900, minHeight: 480, idealHeight: 540)
         .onChange(of: searchQuery) { newValue in
             guard !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             let allMatches = filteredPrimaryCategories + filteredSecondaryCategories
@@ -66,11 +86,9 @@ struct SettingsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Leave breathing room for unified-toolbar traffic lights in the transparent titlebar.
-            Spacer().frame(height: 44)
-
             searchField
                 .padding(.horizontal, 12)
+                .padding(.top, 4)
 
             appStatusHeader
                 .padding(.horizontal, 14)
@@ -114,6 +132,7 @@ struct SettingsView: View {
                         .font(.system(size: 12, weight: .medium))
                     Text("Quit TapticKeys")
                         .font(.system(size: 12.5, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
                 }
                 .foregroundStyle(.secondary)
@@ -125,7 +144,6 @@ struct SettingsView: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
         }
-        .ignoresSafeArea(.container, edges: .top)
     }
 
     private var searchField: some View {
@@ -201,6 +219,7 @@ struct SettingsView: View {
                 Text(category.rawValue)
                     .font(.system(size: 13, weight: isSelected ? .medium : .regular))
                     .foregroundStyle(isSelected ? .primary : .secondary)
+                    .lineLimit(1)
 
                 Spacer()
             }
@@ -220,78 +239,25 @@ struct SettingsView: View {
     // MARK: - Detail Pane
 
     private var detailPane: some View {
-        VStack(spacing: 0) {
-            // Top bar with Raycast-style back/forward Liquid Glass navigation pill.
-            HStack(spacing: 12) {
-                historyPill
-
-                Text(selectedCategory.rawValue)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.primary)
-
-                Spacer()
+        ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: 20) {
+                switch selectedCategory {
+                case .general:
+                    GeneralSettingsView(viewModel: viewModel)
+                case .feel:
+                    FeelSettingsView(viewModel: viewModel)
+                case .menuBar:
+                    MenuBarSettingsView(viewModel: viewModel)
+                case .advanced:
+                    AdvancedSettingsView(viewModel: viewModel)
+                case .about:
+                    AboutSettingsView(viewModel: viewModel)
+                }
             }
             .padding(.horizontal, SettingsStyle.contentHorizontalPadding)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
-
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 20) {
-                    switch selectedCategory {
-                    case .general:
-                        GeneralSettingsView(viewModel: viewModel)
-                    case .feel:
-                        FeelSettingsView(viewModel: viewModel)
-                    case .menuBar:
-                        MenuBarSettingsView(viewModel: viewModel)
-                    case .advanced:
-                        AdvancedSettingsView(viewModel: viewModel)
-                    case .about:
-                        AboutSettingsView(viewModel: viewModel)
-                    }
-                }
-                .padding(.horizontal, SettingsStyle.contentHorizontalPadding)
-                .padding(.top, 6)
-                .padding(.bottom, 28)
-            }
+            .padding(.top, 10)
+            .padding(.bottom, 28)
         }
-        .ignoresSafeArea(.container, edges: .top)
-    }
-
-    private var historyPill: some View {
-        HStack(spacing: 0) {
-            Button {
-                goBack()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(canGoBack ? .primary : .tertiary)
-                    .frame(width: 28, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canGoBack)
-            .accessibilityLabel("Back")
-
-            Rectangle()
-                .fill(Color.primary.opacity(0.12))
-                .frame(width: 0.75, height: 14)
-
-            Button {
-                goForward()
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(canGoForward ? .primary : .tertiary)
-                    .frame(width: 28, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canGoForward)
-            .accessibilityLabel("Forward")
-        }
-        .padding(.horizontal, 2)
-        .adaptiveGlass(in: Capsule(), interactive: true)
     }
 
     // MARK: - Navigation History
@@ -316,5 +282,15 @@ struct SettingsView: View {
         guard canGoForward else { return }
         historyIndex += 1
         selectedCategory = history[historyIndex]
+    }
+}
+
+private struct HideSidebarToggleModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 14.0, *) {
+            content.toolbar(removing: .sidebarToggle)
+        } else {
+            content
+        }
     }
 }

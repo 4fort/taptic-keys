@@ -4,6 +4,7 @@ import TapticKeysCore
 /// Tactile preset card grid, strength strip, everyday key behavior toggles, and live preview.
 struct FeelSettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var viewModel: SettingsViewModel
     @State private var scratchpadText = ""
 
@@ -20,23 +21,12 @@ struct FeelSettingsView: View {
             }
 
             VStack(alignment: .leading, spacing: 20) {
-                // Single source of truth for preset selection: the Presets card grid.
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Text("Presets")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 4)
-
-                        if viewModel.profile == .custom {
-                            Text("Custom active")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.14), in: Capsule())
-                        }
-                    }
+                // Single source of truth for preset selection: the Presets card grid + Custom Studio.
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Presets")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 4)
 
                     LazyVGrid(
                         columns: [
@@ -50,7 +40,18 @@ struct FeelSettingsView: View {
                             presetTile(for: profile)
                         }
                     }
+
+                    customProfileTile
+
+                    if viewModel.profile == .custom {
+                        CustomProfileStudioView(viewModel: viewModel)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                 }
+                .animation(
+                    reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86),
+                    value: viewModel.profile == .custom
+                )
 
                 SettingsSection("Tactile Feel") {
                     SettingsRow("Strength", subtitle: "Adjusts tactile intensity across all presets") {
@@ -118,6 +119,67 @@ struct FeelSettingsView: View {
             }
             .requiresAccessibilityPermission(viewModel.hasPermission)
         }
+    }
+
+    private var customProfileTile: some View {
+        let isSelected = (viewModel.profile == .custom)
+        let cardFill: Color = {
+            if isSelected {
+                return colorScheme == .dark ? Color.white.opacity(0.11) : Color.accentColor.opacity(0.12)
+            }
+            return colorScheme == .dark ? Color.white.opacity(0.045) : Color(nsColor: .controlBackgroundColor)
+        }()
+
+        let borderColor: Color = {
+            if isSelected {
+                return Color.accentColor.opacity(0.75)
+            }
+            return colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
+        }()
+
+        return Button {
+            viewModel.activateCustomStudio()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    .frame(width: 24, height: 24)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Custom")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+
+                    Text("Tune your own intensity, sharpness, and resonance")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.accentColor)
+                } else {
+                    Text("Customize")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(cardFill, in: RoundedRectangle(cornerRadius: 11))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11)
+                    .strokeBorder(borderColor, lineWidth: isSelected ? 1.25 : 0.75)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 11))
+        }
+        .buttonStyle(.plain)
     }
 
     private func presetTile(for profile: TapticEngine.Profile) -> some View {

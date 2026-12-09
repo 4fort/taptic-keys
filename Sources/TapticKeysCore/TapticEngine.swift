@@ -26,6 +26,83 @@ public final class TapticEngine {
         }
     }
 
+    /// Normalized 3-axis coordinates (`0...1`) for the interactive Custom Profile Studio.
+    public struct CustomTuning: Equatable {
+        /// Vertical slider (`0` = lightest `ID 15`, `1` = heaviest `ID 6`).
+        public var intensity: Double
+        /// Horizontal pad axis (`0` = clean single tap, `1` = bold double-tap).
+        public var padX: Double
+        /// Vertical pad axis (`0` = wide resonant pulse, `1` = tight sharp pulse).
+        public var padY: Double
+
+        public init(intensity: Double = 0.5, padX: Double = 0.5, padY: Double = 0.5) {
+            self.intensity = Self.clamped(intensity)
+            self.padX = Self.clamped(padX)
+            self.padY = Self.clamped(padY)
+        }
+
+        private static func clamped(_ value: Double) -> Double {
+            min(max(value, 0.0), 1.0)
+        }
+    }
+
+    /// Maps normalized Custom Studio coordinates onto real Force Touch hardware pulses.
+    public static func customPulses(for tuning: CustomTuning) -> (keyDown: Pulse, heavyKey: Pulse, keyUp: Pulse) {
+        let ladder = intensityLadder
+        let maxIdx = ladder.count - 1
+        let clampedIntensity = min(max(tuning.intensity, 0.0), 1.0)
+        let clampedX = min(max(tuning.padX, 0.0), 1.0)
+        let clampedY = min(max(tuning.padY, 0.0), 1.0)
+
+        let primaryIdx = Int((clampedIntensity * Double(maxIdx)).rounded())
+        let primaryID = ladder[primaryIdx]
+
+        // Y-axis controls timing & resonance: top (1.0) = tight sharp pulse (8ms), bottom (0.0) = wide resonant pulse (24ms).
+        let delayMs = Int((24.0 - clampedY * 16.0).rounded())
+
+        // X-axis controls tap character: left (< 0.28) = pure single tap, center = light echo, right = bold double-tap.
+        let keyDownSecondaryID: Int32?
+        if clampedX < 0.28 {
+            keyDownSecondaryID = nil
+        } else if clampedX < 0.65 {
+            keyDownSecondaryID = ladder[max(0, primaryIdx - 2)]
+        } else if clampedX < 0.88 {
+            keyDownSecondaryID = ladder[max(0, primaryIdx - 1)]
+        } else {
+            keyDownSecondaryID = ladder[primaryIdx]
+        }
+
+        let keyDown = Pulse(
+            primaryID: primaryID,
+            secondaryID: keyDownSecondaryID,
+            secondaryDelayMs: delayMs
+        )
+
+        // Heavy keys get a stronger boost toward the bottom (Deep/Resonant) and an optional resonant secondary tap.
+        let heavyBoost = clampedY < 0.45 ? 2 : 1
+        let heavyPrimaryIdx = min(maxIdx, primaryIdx + heavyBoost)
+        let heavySecondaryID: Int32?
+        if let keyDownSecondaryID {
+            let secIdx = ladder.firstIndex(of: keyDownSecondaryID) ?? max(0, primaryIdx - 1)
+            heavySecondaryID = ladder[min(maxIdx, secIdx + 1)]
+        } else if clampedY < 0.4 {
+            heavySecondaryID = ladder[max(0, heavyPrimaryIdx - 2)]
+        } else {
+            heavySecondaryID = nil
+        }
+        let heavyKey = Pulse(
+            primaryID: ladder[heavyPrimaryIdx],
+            secondaryID: heavySecondaryID,
+            secondaryDelayMs: min(26, delayMs + 2)
+        )
+
+        // Key-up pulse is lighter when Crisp (top) and fuller when Deep (bottom).
+        let keyUpDrop = clampedY >= 0.55 ? 3 : 2
+        let keyUp = Pulse(primaryID: ladder[max(0, primaryIdx - keyUpDrop)])
+
+        return (keyDown, heavyKey, keyUp)
+    }
+
     /// Global strength multiplier applied on top of any preset or custom pulse.
     public enum Strength: Int, CaseIterable, Hashable {
         case soft = 0

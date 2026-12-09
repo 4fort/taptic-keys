@@ -99,8 +99,16 @@ final class SettingsViewModel: ObservableObject {
         didSet { handleCustomActuationIDChange(preview: .keyUp) }
     }
 
+    @Published var customTuning: TapticEngine.CustomTuning = TapticEngine.CustomTuning()
+    @Published private(set) var customKeyDownSecondaryID: Int32?
+    @Published private(set) var customKeyDownSecondaryDelayMs: Int = 14
+    @Published private(set) var customHeavySecondaryID: Int32?
+    @Published private(set) var customHeavySecondaryDelayMs: Int = 16
+
     @Published private(set) var hasPermission: Bool = false
     @Published private(set) var hasActuator: Bool = false
+
+    private var lastStudioPreviewPulse: TapticEngine.Pulse?
 
     init(appBundlePath: String, appIcon: NSImage? = nil) {
         self.appIcon = appIcon ?? NSWorkspace.shared.icon(forFile: appBundlePath)
@@ -134,11 +142,72 @@ final class SettingsViewModel: ObservableObject {
         if keyDownActuationID != config.keyDownActuationID { keyDownActuationID = config.keyDownActuationID }
         if heavyKeyActuationID != config.heavyKeyActuationID { heavyKeyActuationID = config.heavyKeyActuationID }
         if keyUpActuationID != config.keyUpActuationID { keyUpActuationID = config.keyUpActuationID }
+        if customTuning != config.customTuning { customTuning = config.customTuning }
+        if customKeyDownSecondaryID != config.customKeyDownSecondaryID { customKeyDownSecondaryID = config.customKeyDownSecondaryID }
+        if customKeyDownSecondaryDelayMs != config.customKeyDownSecondaryDelayMs { customKeyDownSecondaryDelayMs = config.customKeyDownSecondaryDelayMs }
+        if customHeavySecondaryID != config.customHeavySecondaryID { customHeavySecondaryID = config.customHeavySecondaryID }
+        if customHeavySecondaryDelayMs != config.customHeavySecondaryDelayMs { customHeavySecondaryDelayMs = config.customHeavySecondaryDelayMs }
 
         let status = TapticPreferences.loadRuntimeStatus()
         if hasPermission != status.hasPermission { hasPermission = status.hasPermission }
         if hasActuator != status.hasActuator { hasActuator = status.hasActuator }
         if launchAtLogin != status.launchAtLogin { launchAtLogin = status.launchAtLogin }
+    }
+
+    /// Activates the Custom profile using the current studio coordinates and fires a preview pulse.
+    func activateCustomStudio() {
+        applyCustomStudio(customTuning, forcePreview: true)
+    }
+
+    /// Updates the Custom Studio coordinates, maps them to hardware pulses, persists,
+    /// and fires a crisp haptic detent whenever the resolved Key Down pulse changes.
+    func updateCustomStudio(intensity: Double? = nil, padX: Double? = nil, padY: Double? = nil) {
+        let updated = TapticEngine.CustomTuning(
+            intensity: intensity ?? customTuning.intensity,
+            padX: padX ?? customTuning.padX,
+            padY: padY ?? customTuning.padY
+        )
+        applyCustomStudio(updated, forcePreview: false)
+    }
+
+    /// Resets the Custom Studio back to balanced center coordinates.
+    func resetCustomStudio() {
+        applyCustomStudio(TapticEngine.CustomTuning(intensity: 0.5, padX: 0.5, padY: 0.5), forcePreview: true)
+    }
+
+    /// Summary of the currently active custom Key Down waveform (e.g., `"ID 4 + ID 2 · 14ms"`).
+    var customWaveformSummary: String {
+        if let secondary = customKeyDownSecondaryID {
+            return "ID \(keyDownActuationID) + ID \(secondary) · \(customKeyDownSecondaryDelayMs)ms (2×)"
+        }
+        return "ID \(keyDownActuationID) · Single (1×)"
+    }
+
+    private func applyCustomStudio(_ tuning: TapticEngine.CustomTuning, forcePreview: Bool) {
+        guard hasPermission else {
+            refresh()
+            return
+        }
+
+        let pulses = TapticEngine.customPulses(for: tuning)
+        let pulseChanged = forcePreview || (lastStudioPreviewPulse != pulses.keyDown) || profile != .custom
+
+        isSyncing = true
+        customTuning = tuning
+        profile = .custom
+        keyDownActuationID = pulses.keyDown.primaryID
+        customKeyDownSecondaryID = pulses.keyDown.secondaryID
+        customKeyDownSecondaryDelayMs = pulses.keyDown.secondaryDelayMs
+        heavyKeyActuationID = pulses.heavyKey.primaryID
+        customHeavySecondaryID = pulses.heavyKey.secondaryID
+        customHeavySecondaryDelayMs = pulses.heavyKey.secondaryDelayMs
+        keyUpActuationID = pulses.keyUp.primaryID
+        isSyncing = false
+
+        if pulseChanged {
+            lastStudioPreviewPulse = pulses.keyDown
+        }
+        persistAndNotify(preview: pulseChanged ? .keyDown : nil)
     }
 
     /// Requests the main process to fire a preview pulse of the specified kind.
@@ -174,7 +243,12 @@ final class SettingsViewModel: ObservableObject {
             useDistinctHeavyKeys: useDistinctHeavyKeys,
             keyDownActuationID: keyDownActuationID,
             heavyKeyActuationID: heavyKeyActuationID,
-            keyUpActuationID: keyUpActuationID
+            keyUpActuationID: keyUpActuationID,
+            customTuning: customTuning,
+            customKeyDownSecondaryID: customKeyDownSecondaryID,
+            customKeyDownSecondaryDelayMs: customKeyDownSecondaryDelayMs,
+            customHeavySecondaryID: customHeavySecondaryID,
+            customHeavySecondaryDelayMs: customHeavySecondaryDelayMs
         )
         TapticPreferences.saveConfig(config)
         TapticIPC.post(TapticIPC.NotificationName.configChanged, object: "settings")
@@ -194,6 +268,11 @@ final class SettingsViewModel: ObservableObject {
         guard !isSyncing else { return }
         isSyncing = true
         profile = .custom
+        if preview == .keyDown {
+            customKeyDownSecondaryID = nil
+        } else if preview == .heavyKey {
+            customHeavySecondaryID = nil
+        }
         isSyncing = false
         persistAndNotify(preview: preview)
     }

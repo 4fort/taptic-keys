@@ -81,6 +81,13 @@ public enum TapticPreferences {
         static let keyDownID = "tapticKeys.keyDownID"
         static let heavyKeyID = "tapticKeys.heavyKeyID"
         static let keyUpID = "tapticKeys.keyUpID"
+        static let customIntensity = "tapticKeys.customIntensity"
+        static let customPadX = "tapticKeys.customPadX"
+        static let customPadY = "tapticKeys.customPadY"
+        static let customKeyDownSecondaryID = "tapticKeys.customKeyDownSecondaryID"
+        static let customKeyDownSecondaryDelayMs = "tapticKeys.customKeyDownSecondaryDelayMs"
+        static let customHeavySecondaryID = "tapticKeys.customHeavySecondaryID"
+        static let customHeavySecondaryDelayMs = "tapticKeys.customHeavySecondaryDelayMs"
 
         // Runtime status keys published by the main process for the Settings helper.
         static let statusHasPermission = "tapticKeys.status.hasPermission"
@@ -101,6 +108,11 @@ public enum TapticPreferences {
         public var keyDownActuationID: Int32
         public var heavyKeyActuationID: Int32
         public var keyUpActuationID: Int32
+        public var customTuning: TapticEngine.CustomTuning
+        public var customKeyDownSecondaryID: Int32?
+        public var customKeyDownSecondaryDelayMs: Int
+        public var customHeavySecondaryID: Int32?
+        public var customHeavySecondaryDelayMs: Int
 
         public init(
             isEnabled: Bool = true,
@@ -113,7 +125,12 @@ public enum TapticPreferences {
             useDistinctHeavyKeys: Bool = true,
             keyDownActuationID: Int32 = TapticEngine.Profile.pebble.keyDownPulse.primaryID,
             heavyKeyActuationID: Int32 = TapticEngine.Profile.pebble.heavyKeyPulse.primaryID,
-            keyUpActuationID: Int32 = TapticEngine.Profile.pebble.keyUpPulse.primaryID
+            keyUpActuationID: Int32 = TapticEngine.Profile.pebble.keyUpPulse.primaryID,
+            customTuning: TapticEngine.CustomTuning = TapticEngine.CustomTuning(),
+            customKeyDownSecondaryID: Int32? = nil,
+            customKeyDownSecondaryDelayMs: Int = 14,
+            customHeavySecondaryID: Int32? = nil,
+            customHeavySecondaryDelayMs: Int = 16
         ) {
             self.isEnabled = isEnabled
             self.profile = profile
@@ -126,6 +143,11 @@ public enum TapticPreferences {
             self.keyDownActuationID = keyDownActuationID
             self.heavyKeyActuationID = heavyKeyActuationID
             self.keyUpActuationID = keyUpActuationID
+            self.customTuning = customTuning
+            self.customKeyDownSecondaryID = customKeyDownSecondaryID
+            self.customKeyDownSecondaryDelayMs = customKeyDownSecondaryDelayMs
+            self.customHeavySecondaryID = customHeavySecondaryID
+            self.customHeavySecondaryDelayMs = customHeavySecondaryDelayMs
         }
     }
 
@@ -181,6 +203,21 @@ public enum TapticPreferences {
            let rightAction = DirectClickAction(rawValue: rawRight) {
             config.directRightClickAction = rightAction
         }
+        let savedIntensity = defaults.object(forKey: Key.customIntensity) != nil
+            ? defaults.double(forKey: Key.customIntensity)
+            : config.customTuning.intensity
+        let savedPadX = defaults.object(forKey: Key.customPadX) != nil
+            ? defaults.double(forKey: Key.customPadX)
+            : config.customTuning.padX
+        let savedPadY = defaults.object(forKey: Key.customPadY) != nil
+            ? defaults.double(forKey: Key.customPadY)
+            : config.customTuning.padY
+        config.customTuning = TapticEngine.CustomTuning(
+            intensity: savedIntensity,
+            padX: savedPadX,
+            padY: savedPadY
+        )
+
         if config.profile == .custom {
             if defaults.object(forKey: Key.keyDownID) != nil {
                 config.keyDownActuationID = Int32(defaults.integer(forKey: Key.keyDownID))
@@ -190,6 +227,20 @@ public enum TapticPreferences {
             }
             if defaults.object(forKey: Key.keyUpID) != nil {
                 config.keyUpActuationID = Int32(defaults.integer(forKey: Key.keyUpID))
+            }
+            if defaults.object(forKey: Key.customKeyDownSecondaryID) != nil {
+                let raw = Int32(defaults.integer(forKey: Key.customKeyDownSecondaryID))
+                config.customKeyDownSecondaryID = raw > 0 ? raw : nil
+            }
+            if defaults.object(forKey: Key.customKeyDownSecondaryDelayMs) != nil {
+                config.customKeyDownSecondaryDelayMs = max(6, min(40, defaults.integer(forKey: Key.customKeyDownSecondaryDelayMs)))
+            }
+            if defaults.object(forKey: Key.customHeavySecondaryID) != nil {
+                let raw = Int32(defaults.integer(forKey: Key.customHeavySecondaryID))
+                config.customHeavySecondaryID = raw > 0 ? raw : nil
+            }
+            if defaults.object(forKey: Key.customHeavySecondaryDelayMs) != nil {
+                config.customHeavySecondaryDelayMs = max(6, min(40, defaults.integer(forKey: Key.customHeavySecondaryDelayMs)))
             }
         }
 
@@ -210,6 +261,13 @@ public enum TapticPreferences {
         defaults.set(Int(config.keyDownActuationID), forKey: Key.keyDownID)
         defaults.set(Int(config.heavyKeyActuationID), forKey: Key.heavyKeyID)
         defaults.set(Int(config.keyUpActuationID), forKey: Key.keyUpID)
+        defaults.set(config.customTuning.intensity, forKey: Key.customIntensity)
+        defaults.set(config.customTuning.padX, forKey: Key.customPadX)
+        defaults.set(config.customTuning.padY, forKey: Key.customPadY)
+        defaults.set(Int(config.customKeyDownSecondaryID ?? 0), forKey: Key.customKeyDownSecondaryID)
+        defaults.set(config.customKeyDownSecondaryDelayMs, forKey: Key.customKeyDownSecondaryDelayMs)
+        defaults.set(Int(config.customHeavySecondaryID ?? 0), forKey: Key.customHeavySecondaryID)
+        defaults.set(config.customHeavySecondaryDelayMs, forKey: Key.customHeavySecondaryDelayMs)
     }
 
     /// Publishes the main app's runtime status into shared `UserDefaults`.
