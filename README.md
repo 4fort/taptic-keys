@@ -1,6 +1,12 @@
-# TapticKeys
+<p align="center">
+  <img src="assets/logo.png" alt="TapticKeys logo" width="96" />
+</p>
 
-A lightweight macOS menu-bar utility written in pure **Swift + AppKit** that triggers your MacBook’s Force Touch trackpad Taptic Engine on keystrokes for a tactile, mechanical-style click feel.
+<h1 align="center">TapticKeys</h1>
+
+<p align="center">
+  A lightweight macOS menu-bar utility written in pure <strong>Swift + AppKit</strong> that triggers your MacBook’s Force Touch trackpad Taptic Engine on keystrokes for a tactile, mechanical-style click feel.
+</p>
 
 ## Features
 
@@ -40,6 +46,16 @@ curl -fsSL https://raw.githubusercontent.com/4fort/taptic-keys/main/scripts/inst
      xattr -cr /Applications/TapticKeys.app
      ```
 4. Grant **Accessibility** permission in **System Settings → Privacy & Security → Accessibility** so `TapticKeys` can passively observe global keystrokes.
+
+## Update
+
+TapticKeys intentionally makes **zero network calls** and has no background auto-updater. To update to the latest release (all saved settings in `com.local.TapticKeys` are preserved):
+
+- **Terminal (recommended):** Re-run the install script — it downloads the latest release, quits any running instance, replaces `/Applications/TapticKeys.app`, clears quarantine, and relaunches:
+  ```zsh
+  curl -fsSL https://raw.githubusercontent.com/4fort/taptic-keys/main/scripts/install.sh | zsh
+  ```
+- **Direct `.dmg`:** Quit TapticKeys, download the latest **`TapticKeys.dmg`** from [GitHub Releases](https://github.com/4fort/taptic-keys/releases/latest), drag **TapticKeys.app** into **Applications**, and choose **Replace**.
 
 ## Build from Source
 
