@@ -57,25 +57,6 @@ TapticKeys intentionally makes **zero network calls** and has no background auto
   ```
 - **Direct `.dmg`:** Quit TapticKeys, download the latest **`TapticKeys.dmg`** from [GitHub Releases](https://github.com/4fort/taptic-keys/releases/latest), drag **TapticKeys.app** into **Applications**, and choose **Replace**.
 
-## Build from Source
-
-Requires the Swift toolchain / Xcode Command Line Tools:
-
-```zsh
-# Build for current Mac architecture
-./scripts/build_app.sh
-open build/TapticKeys.app
-
-# Build universal binary (Apple Silicon + Intel)
-./scripts/build_app.sh --universal
-
-# Package drag-and-drop universal DMG installer
-./scripts/build_dmg.sh
-
-# Build universal DMG and publish a GitHub Release
-./scripts/release.sh 0.1.0
-```
-
 ## Uninstall
 
 TapticKeys doesn’t install any background LaunchAgents or daemons — only `/Applications/TapticKeys.app` and one preferences domain (`com.local.TapticKeys`).
@@ -89,9 +70,8 @@ TapticKeys doesn’t install any background LaunchAgents or daemons — only `/A
    ```
 2. *(Optional)* Remove **TapticKeys** from **System Settings → Privacy & Security → Accessibility** (and **General → Login Items & Extensions** if Open at Login was enabled).
 
-## How It Works
+## Contributing
 
-1. `KeyEventMonitor` attaches a `.listenOnly` `CGEventTap` on the main run loop to observe `keyDown`, `keyUp`, `flagsChanged`, and media key events.
-2. `TapticEngine` loads macOS’s `MultitouchSupport.framework` at runtime via `dlopen` and keeps an open `MTActuatorRef` to fire `MTActuatorActuate` with zero per-keystroke allocation.
+Want to build from source, package a `.dmg`, or learn how the `CGEventTap` / `MultitouchSupport` pipeline works? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 > **Note:** Because `TapticKeys` uses private `MultitouchSupport.framework` APIs (`MTActuator*`) and is distributed without a paid Apple Developer ID, it is not available on the Mac App Store and is distributed directly as open-source software.
